@@ -1,5 +1,25 @@
 services:
 
+  app:
+    build: .
+    container_name: warehouse_api
+    ports:
+      - "8080:${APP_HTTP_ADDR:-80}"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      - APP_HTTP_ADDR=${APP_HTTP_ADDR:-80}
+      - APP_POSTGRES_USER=${APP_POSTGRES_USER}
+      - APP_POSTGRES_PASS=${APP_POSTGRES_PASS}
+      - APP_POSTGRES_HOST=db
+      - APP_POSTGRES_PORT=${APP_POSTGRES_PORT:-5432}
+      - APP_POSTGRES_DB=${APP_POSTGRES_DB}
+      - APP_POSTGRES_SSL_MODE=${APP_POSTGRES_SSL_MODE:-disable}
+      - DATABASE_URL=postgres://${APP_POSTGRES_USER}:${APP_POSTGRES_PASS}@db:${APP_POSTGRES_PORT:-5432}/${APP_POSTGRES_DB}?sslmode=${APP_POSTGRES_SSL_MODE:-disable}
+    networks:
+      - db-net
+
   db:
     image: postgres
     container_name: postgres_l3.7

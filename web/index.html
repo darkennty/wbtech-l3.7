@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ru">
+    <head>
+        <meta charset="UTF-8" />
+        <title>Warehouse Control</title>
+        <link rel="stylesheet" href="/static/styles.css" />
+    </head>
+    <body>
+        <div class="container">
+            <div
+                id="auth-section"
+                class="card"
+                style="max-width: 400px; margin: 80px auto">
+                <h2 style="text-align: center">Вход в систему</h2>
+                <div class="form-row">
+                    <label>Логин</label><input id="username" type="text" value="Ольга" />
+                </div>
+                <div class="form-row">
+                    <label>Роль</label
+                    ><select id="role">
+                        <option value="admin">Admin</option>
+                        <option value="manager" selected>Manager</option>
+                        <option value="viewer">Viewer</option>
+                    </select>
+                </div>
+                <button style="width: 100%" onclick="login()">Войти</button>
+            </div>
+
+            <div id="main-content" style="display: none">
+                <header>
+                    <h2 id="user-info" style="color: white; margin: 0"></h2>
+                    <button onclick="logout()" style="background: #95a5a6">Выход</button>
+                </header>
+
+                <div id="admin-tools" class="card">
+                    <h3>Новая поставка</h3>
+                    <div class="form-grid">
+                        <input id="name" placeholder="Название" /><input
+                            id="qty"
+                            type="number"
+                            placeholder="Кол-во"
+                            min="0" /><input
+                            id="price"
+                            type="number"
+                            placeholder="Цена"
+                            min="0.01" />
+                        <button onclick="addItem()" style="background: #27ae60">
+                            Добавить
+                        </button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <h3>Инвентарный список</h3>
+                    <table id="itemsTable">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Название</th>
+                                <th>Кол-во</th>
+                                <th>Цена</th>
+                                <th>Действия</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+
+                <div id="logs-section" class="card" style="display: none">
+                    <h3>Журнал изменений</h3>
+                    <div class="filter-bar">
+                        <input type="date" id="log-from" /><input type="date" id="log-to" />
+                        <input
+                            type="text"
+                            id="log-user"
+                            placeholder="Сотрудник"
+                            style="width: 140px" />
+                        <input
+                            type="number"
+                            id="log-item-id"
+                            placeholder="ID товара"
+                            style="width: 140px" />
+                        <button onclick="refresh()">Найти</button
+                        ><button onclick="clearFilters()" style="background: #95a5a6">
+                            Сброс
+                        </button>
+                    </div>
+                    <table id="logsTable">
+                        <thead>
+                            <tr>
+                                <th>Товар</th>
+                                <th>Действие</th>
+                                <th>Кто</th>
+                                <th>Когда</th>
+                                <th>Детали</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div id="edit-modal" class="modal">
+            <div class="card" style="width: 350px">
+                <h3>Правка товара</h3>
+                <input type="hidden" id="edit-id" />
+                <div class="form-row">
+                    <label>Название</label><input id="edit-name" type="text" />
+                </div>
+                <div class="form-row">
+                    <label>Количество</label><input id="edit-qty" type="number" min="0" />
+                </div>
+                <div class="form-row">
+                    <label>Цена</label><input id="edit-price" type="number" min="0.01" />
+                </div>
+                <div style="display: flex; gap: 10px">
+                    <button onclick="saveEdit()" style="flex: 1; background: #2980b9">
+                        Сохранить</button
+                    ><button
+                        onclick="closeEditModal()"
+                        style="flex: 1; background: #95a5a6">
+                        Отмена
+                    </button>
+                </div>
+            </div>
+        </div>
+        <script src="/static/app.js"></script>
+    </body>
+</html>

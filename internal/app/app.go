@@ -36,9 +36,13 @@ func Run() {
 	repo := repository.NewRepository(db, logger)
 
 	svc := service.NewService(repo)
+	if err := svc.Auth.Bootstrap(context.Background(), cfg.AdminUsername, cfg.AdminPassword); err != nil {
+		logger.Fatal().Err(err).Msg("failed to bootstrap administrator; check migrations and APP_ADMIN credentials")
+	}
 
 	srv := new(server.Server)
 	handlers := handler.NewHandler(svc, logger)
+	handlers.CookieSecure = cfg.CookieSecure
 
 	go func() {
 		logger.Info().Str("addr", cfg.HTTPAddr).Msg("starting http server")

@@ -19,11 +19,13 @@ type Warehouse interface {
 }
 
 type Repository struct {
+	Auth Auth
 	Warehouse
 }
 
 func NewRepository(db *dbpg.DB, logger zlog.Zerolog) *Repository {
 	return &Repository{
+		Auth:      NewAuthRepository(db.Master),
 		Warehouse: NewWarehouseRepository(db, logger),
 	}
 }

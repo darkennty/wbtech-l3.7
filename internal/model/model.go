@@ -2,8 +2,6 @@ package model
 
 import (
 	"time"
-
-	"github.com/golang-jwt/jwt/v5"
 )
 
 type Item struct {
@@ -22,10 +20,4 @@ type InventoryLog struct {
 	NewData   any       `json:"new_data"`
 	ChangedBy string    `json:"changed_by"`
 	ChangedAt time.Time `json:"changed_at"`
-}
-
-type Claims struct {
-	Username string `json:"username"`
-	Role     string `json:"role"`
-	jwt.RegisteredClaims
 }

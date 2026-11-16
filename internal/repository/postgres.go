@@ -13,6 +13,10 @@ func NewPostgresDB(ctx context.Context, dsn string) (*dbpg.DB, error) {
 		MaxOpenConns: 10,
 	})
 
+	if err != nil {
+		return nil, err
+	}
+
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 

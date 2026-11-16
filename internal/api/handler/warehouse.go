@@ -4,35 +4,12 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"time"
 
 	"WBTech_L3.7/internal/model"
 	"WBTech_L3.7/internal/service"
-	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/gin-gonic/gin"
 )
-
-var jwtKey = []byte("my_secret_key")
-
-func (h *Handler) handleLogin(c *gin.Context) {
-	var in struct{ Username, Role string }
-	if err := c.ShouldBindJSON(&in); err != nil {
-		ReturnErrorResponse(c, h.logger, http.StatusBadRequest, "некорректный json")
-		return
-	}
-
-	clm := &model.Claims{
-		Username: in.Username,
-		Role:     in.Role,
-		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
-		},
-	}
-	tStr, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, clm).SignedString(jwtKey)
-
-	ReturnResultResponse(c, http.StatusOK, gin.H{"token": tStr, "role": in.Role, "username": in.Username})
-}
 
 func (h *Handler) handleCreate(c *gin.Context) {
 	var i model.Item
@@ -76,6 +53,7 @@ func (h *Handler) handleGetAll(c *gin.Context) {
 	res, err := h.services.GetAllItems(c.Request.Context())
 	if err != nil {
 		ReturnErrorResponse(c, h.logger, http.StatusInternalServerError, "error getting all items")
+		return
 	}
 	ReturnResultResponse(c, http.StatusOK, gin.H{"items": res})
 }
@@ -84,6 +62,7 @@ func (h *Handler) handleGetLogs(c *gin.Context) {
 	res, err := h.services.GetAuditLogs(c.Request.Context(), c.Query("from"), c.Query("to"), c.Query("user"), c.Query("action"), c.Query("item_id"))
 	if err != nil {
 		ReturnErrorResponse(c, h.logger, http.StatusInternalServerError, "error getting audit logs")
+		return
 	}
 	ReturnResultResponse(c, http.StatusOK, gin.H{"logs": res})
 }

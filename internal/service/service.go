@@ -16,11 +16,13 @@ type Warehouse interface {
 }
 
 type Service struct {
+	Auth *AuthService
 	Warehouse
 }
 
 func NewService(repo *repository.Repository) *Service {
 	return &Service{
+		Auth:      NewAuthService(repo.Auth),
 		Warehouse: NewWarehouseService(repo),
 	}
 }

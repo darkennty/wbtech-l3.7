@@ -1,130 +1,63 @@
 <!doctype html>
 <html lang="ru">
-    <head>
-        <meta charset="UTF-8" />
-        <title>Warehouse Control</title>
-        <link rel="stylesheet" href="/static/styles.css" />
-    </head>
-    <body>
-        <div class="container">
-            <div
-                id="auth-section"
-                class="card"
-                style="max-width: 400px; margin: 80px auto">
-                <h2 style="text-align: center">Вход в систему</h2>
-                <div class="form-row">
-                    <label>Логин</label><input id="username" type="text" value="Ольга" />
-                </div>
-                <div class="form-row">
-                    <label>Роль</label
-                    ><select id="role">
-                        <option value="admin">Admin</option>
-                        <option value="manager" selected>Manager</option>
-                        <option value="viewer">Viewer</option>
-                    </select>
-                </div>
-                <button style="width: 100%" onclick="login()">Войти</button>
-            </div>
-
-            <div id="main-content" style="display: none">
-                <header>
-                    <h2 id="user-info" style="color: white; margin: 0"></h2>
-                    <button onclick="logout()" style="background: #95a5a6">Выход</button>
-                </header>
-
-                <div id="admin-tools" class="card">
-                    <h3>Новая поставка</h3>
-                    <div class="form-grid">
-                        <input id="name" placeholder="Название" /><input
-                            id="qty"
-                            type="number"
-                            placeholder="Кол-во"
-                            min="0" /><input
-                            id="price"
-                            type="number"
-                            placeholder="Цена"
-                            min="0.01" />
-                        <button onclick="addItem()" style="background: #27ae60">
-                            Добавить
-                        </button>
-                    </div>
-                </div>
-
-                <div class="card">
-                    <h3>Инвентарный список</h3>
-                    <table id="itemsTable">
-                        <thead>
-                            <tr>
-                                <th>ID</th>
-                                <th>Название</th>
-                                <th>Кол-во</th>
-                                <th>Цена</th>
-                                <th>Действия</th>
-                            </tr>
-                        </thead>
-                        <tbody></tbody>
-                    </table>
-                </div>
-
-                <div id="logs-section" class="card" style="display: none">
-                    <h3>Журнал изменений</h3>
-                    <div class="filter-bar">
-                        <input type="date" id="log-from" /><input type="date" id="log-to" />
-                        <input
-                            type="text"
-                            id="log-user"
-                            placeholder="Сотрудник"
-                            style="width: 140px" />
-                        <input
-                            type="number"
-                            id="log-item-id"
-                            placeholder="ID товара"
-                            style="width: 140px" />
-                        <button onclick="refresh()">Найти</button
-                        ><button onclick="clearFilters()" style="background: #95a5a6">
-                            Сброс
-                        </button>
-                    </div>
-                    <table id="logsTable">
-                        <thead>
-                            <tr>
-                                <th>Товар</th>
-                                <th>Действие</th>
-                                <th>Кто</th>
-                                <th>Когда</th>
-                                <th>Детали</th>
-                            </tr>
-                        </thead>
-                        <tbody></tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-
-        <div id="edit-modal" class="modal">
-            <div class="card" style="width: 350px">
-                <h3>Правка товара</h3>
-                <input type="hidden" id="edit-id" />
-                <div class="form-row">
-                    <label>Название</label><input id="edit-name" type="text" />
-                </div>
-                <div class="form-row">
-                    <label>Количество</label><input id="edit-qty" type="number" min="0" />
-                </div>
-                <div class="form-row">
-                    <label>Цена</label><input id="edit-price" type="number" min="0.01" />
-                </div>
-                <div style="display: flex; gap: 10px">
-                    <button onclick="saveEdit()" style="flex: 1; background: #2980b9">
-                        Сохранить</button
-                    ><button
-                        onclick="closeEditModal()"
-                        style="flex: 1; background: #95a5a6">
-                        Отмена
-                    </button>
-                </div>
-            </div>
-        </div>
-        <script src="/static/app.js"></script>
-    </body>
-</html>
+<head>
+ <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+ <meta name="theme-color" content="#173c38"><title>Склад · Управление доступом</title>
+ <link rel="stylesheet" href="/static/styles.css?v=auth-3"><script src="/static/app.js?v=auth-3" defer></script>
+</head>
+<body>
+ <a class="skip" href="#main">К содержимому</a>
+ <div id="loading" class="loading" role="status">Проверяем сеанс…</div>
+ <section id="login-screen" class="login-layout" hidden>
+  <aside class="intro">
+   <div class="brand"><span class="brand-mark" aria-hidden="true">▥</span> Склад<span class="brand-caption">Управление товарами</span></div>
+   <div class="intro-copy"><span class="eyebrow">Порядок начинается с доступа</span><h1>Каждому сотруднику —<br>свои возможности.</h1><p>Работайте с товарами в едином пространстве.<br>Доступ к операциям определяет администратор.</p>
+    <div class="warehouse-art" aria-hidden="true"><div>01 <i></i><i></i><i></i></div><div>02 <i></i><i></i><i></i></div><div>03 <i></i><i></i><i></i></div></div>
+   </div>
+   <span class="intro-footer">Система управления складом</span>
+  </aside>
+  <main class="login-main"><form id="login-form" class="login-form" novalidate>
+   <span class="eyebrow">Рабочее пространство</span><h2>Вход в систему</h2><p class="muted">Используйте учётную запись, выданную администратором.</p>
+   <div class="field"><label for="login-username">Логин</label><input id="login-username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="50" aria-describedby="login-username-error"><small id="login-username-error" class="field-error"></small></div>
+   <div class="field"><label for="login-password">Пароль</label><div class="password-wrap"><input id="login-password" name="password" type="password" autocomplete="current-password" required aria-describedby="login-password-error"><button type="button" class="reveal" data-reveal="login-password" aria-label="Показать пароль" aria-pressed="false">Показать</button></div><small id="login-password-error" class="field-error"></small></div>
+   <p class="form-error" role="alert"></p><button class="primary full" type="submit">Войти</button>
+   <div class="help"><strong>Нет доступа или забыли пароль?</strong><p>Обратитесь к администратору вашего склада. Он создаст учётную запись или выдаст временный пароль.</p></div>
+  </form></main>
+ </section>
+ <div id="app" class="app-layout" hidden>
+  <aside class="sidebar"><div class="brand"><span class="brand-mark" aria-hidden="true">▥</span> Склад</div><span class="nav-caption">Рабочее пространство</span>
+   <nav aria-label="Основная навигация"><button data-page="inventory">Товары</button><button data-page="access" id="access-nav">Сотрудники и доступ</button><button data-page="password">Мой пароль</button></nav>
+  </aside>
+  <div class="workspace"><header class="topbar"><span>Система управления складом</span><div class="account"><span><strong id="account-name"></strong><small id="account-role"></small></span><button id="logout" class="secondary">Выйти</button></div></header>
+   <main id="main" tabindex="-1">
+    <div id="notice" class="notice" role="status" hidden></div>
+    <section id="access-page" hidden>
+     <div class="page-heading"><div><span class="eyebrow">Администрирование</span><h1>Сотрудники и доступ</h1><p class="muted">Управляйте учётными записями и возможностями команды.</p></div><button id="add-user" class="primary">+ Добавить сотрудника</button></div>
+     <div class="role-cards"><article><span class="role-icon">А</span><h3>Администратор</h3><p>Выдаёт доступ, управляет товарами и просматривает журнал изменений.</p></article><article><span class="role-icon">К</span><h3>Кладовщик</h3><p>Просматривает, добавляет и редактирует товары. Не управляет доступом.</p></article><article><span class="role-icon">Н</span><h3>Наблюдатель</h3><p>Просматривает товары. Не изменяет данные и права сотрудников.</p></article></div>
+     <div class="panel"><div class="toolbar"><div><h2>Команда <span id="user-count" class="count"></span></h2><span class="muted small">Права действуют для всей системы.</span></div><div class="filters"><label class="search-label" for="user-search">Поиск сотрудника<input id="user-search" type="search" placeholder="Имя или логин"></label><label for="user-status">Доступ<select id="user-status"><option value="all">Все сотрудники</option><option value="active">Активные</option><option value="blocked">Заблокированные</option></select></label></div></div>
+      <div id="users-error" class="inline-error" role="alert" hidden></div><div class="table-scroll"><table><caption class="sr-only">Учётные записи сотрудников</caption><thead><tr><th>Сотрудник</th><th>Роль</th><th>Состояние</th><th>Создан</th><th><span class="sr-only">Действия</span></th></tr></thead><tbody id="users-body"></tbody></table></div>
+     </div><p class="footnote">Изменение роли, блокировка и сброс пароля завершают все сеансы сотрудника. Блокировку можно отменить.</p>
+    </section>
+    <section id="password-page" hidden><div class="page-heading"><div><span class="eyebrow">Учётная запись</span><h1 id="password-title">Смена пароля</h1><p id="password-description" class="muted">После смены пароля потребуется войти снова на всех устройствах.</p></div></div>
+     <form id="password-form" class="panel form-panel" novalidate>
+      <div class="field"><label for="current-password">Текущий пароль</label><input id="current-password" name="current_password" type="password" autocomplete="current-password" aria-describedby="current-password-error"><small class="field-error" id="current-password-error"></small></div>
+      <div class="field"><label for="new-password">Новый пароль</label><div class="password-wrap"><input id="new-password" name="new_password" type="password" autocomplete="new-password" aria-describedby="new-password-hint new-password-error"><button type="button" class="reveal" data-reveal="new-password" aria-label="Показать пароль" aria-pressed="false">Показать</button></div><small id="new-password-hint" class="muted">От 12 символов. Можно использовать длинную запоминающуюся фразу.</small><small class="field-error" id="new-password-error"></small></div>
+      <div class="field"><label for="confirm-password">Повторите новый пароль</label><input id="confirm-password" name="confirm_password" type="password" autocomplete="new-password" aria-describedby="confirm-password-error"><small class="field-error" id="confirm-password-error"></small></div>
+      <p class="form-error" role="alert"></p><button type="submit" class="primary">Сохранить пароль</button>
+     </form>
+    </section>
+    <section id="inventory-page" hidden><div class="page-heading"><div><span class="eyebrow">Учёт</span><h1>Товары</h1><p class="muted" id="inventory-description">Текущие остатки и стоимость товаров.</p></div><button id="add-item" class="primary">+ Добавить товар</button></div><div class="panel"><div id="items-error" class="inline-error" role="alert" hidden></div><div class="table-scroll"><table><thead><tr><th>Товар</th><th>Количество</th><th>Цена, ₽</th><th>Действия</th></tr></thead><tbody id="items-body"></tbody></table></div></div><section id="logs-section" class="panel" hidden><div class="toolbar"><h2>Журнал изменений товаров</h2><button id="reload-logs" class="secondary">Обновить</button></div><form id="log-filters" class="log-filters"><label for="log-from">С даты<input id="log-from" type="date"></label><label for="log-to">По дату<input id="log-to" type="date"></label><label for="log-user">Логин сотрудника<input id="log-user" type="search"></label><label for="log-item-id">Номер товара<input id="log-item-id" type="number" min="1" step="1"></label><button class="secondary" type="submit">Найти</button><button class="secondary" type="reset">Сбросить</button></form><div id="logs-content" class="table-scroll"></div></section></section>
+   </main>
+  </div>
+ </div>
+ <dialog id="user-dialog" aria-labelledby="user-dialog-title"><form id="user-form" novalidate><div class="dialog-heading"><div><span class="eyebrow">Управление доступом</span><h2 id="user-dialog-title">Новый сотрудник</h2></div><button type="button" class="icon-button" data-close="user-dialog" aria-label="Закрыть">×</button></div><p id="user-dialog-description" class="muted"></p>
+  <div class="field"><label for="user-name">Имя сотрудника</label><input id="user-name" name="name" maxlength="100" autocomplete="name" aria-describedby="user-name-error"><small class="field-error" id="user-name-error"></small></div>
+  <div class="field"><label for="user-username">Логин</label><input id="user-username" name="username" maxlength="50" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="user-username-hint user-username-error"><small id="user-username-hint" class="muted">3–50 символов: латинские буквы, цифры, точка, дефис, подчёркивание.</small><small class="field-error" id="user-username-error"></small></div>
+  <div class="field"><label for="user-role">Роль</label><select id="user-role" name="role" aria-describedby="role-description user-role-error"><option value="viewer">Наблюдатель</option><option value="manager">Кладовщик</option><option value="admin">Администратор</option></select><small id="role-description" class="muted"></small><small class="field-error" id="user-role-error"></small></div>
+  <div class="field" id="user-active-field"><label for="user-active">Состояние доступа</label><select id="user-active" name="active" aria-describedby="user-active-error"><option value="true">Активен — вход разрешён</option><option value="false">Заблокирован — вход запрещён</option></select><small class="field-error" id="user-active-error"></small></div>
+  <div class="field"><label id="user-password-label" for="user-password">Временный пароль</label><div class="password-wrap"><input id="user-password" name="password" type="password" autocomplete="new-password" aria-describedby="user-password-hint user-password-error"><button type="button" class="reveal" data-reveal="user-password" aria-label="Показать пароль" aria-pressed="false">Показать</button></div><small id="user-password-hint" class="muted"></small><small class="field-error" id="user-password-error"></small></div>
+  <p class="form-error" role="alert"></p><div class="discard" hidden>Изменения ещё не сохранены.<button type="button" class="secondary discard-confirm">Закрыть без сохранения</button><button type="button" class="secondary discard-cancel">Продолжить</button></div><div class="dialog-actions"><button type="button" class="secondary" data-close="user-dialog">Отмена</button><button type="submit" class="primary" id="user-submit">Создать учётную запись</button></div>
+ </form></dialog>
+ <dialog id="item-dialog" aria-labelledby="item-title"><form id="item-form" novalidate><h2 id="item-title">Товар</h2><div class="field"><label for="item-name">Название</label><input id="item-name" name="name" required maxlength="255"></div><div class="field"><label for="item-quantity">Количество</label><input id="item-quantity" name="quantity" type="number" min="0" step="1" required></div><div class="field"><label for="item-price">Цена, ₽</label><input id="item-price" name="price" type="number" min="0.01" step="0.01" required></div><p class="form-error" role="alert"></p><div class="discard" hidden>Изменения ещё не сохранены.<button type="button" class="secondary discard-confirm">Закрыть без сохранения</button><button type="button" class="secondary discard-cancel">Продолжить</button></div><div class="dialog-actions"><button type="button" class="secondary" data-close="item-dialog">Отмена</button><button type="submit" class="primary">Сохранить</button></div></form></dialog>
+ <dialog id="delete-dialog" aria-labelledby="delete-title"><h2 id="delete-title">Удалить товар?</h2><p id="delete-description"></p><p class="form-error" role="alert"></p><div class="dialog-actions"><button class="secondary" data-close="delete-dialog">Отмена</button><button class="danger" id="confirm-delete">Удалить товар</button></div></dialog>
+</body></html>

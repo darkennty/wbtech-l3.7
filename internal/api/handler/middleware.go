@@ -1,58 +1,79 @@
 package handler
 
 import (
-	"fmt"
+	"errors"
 	"net/http"
-	"strings"
-	"time"
+	"net/url"
 
 	"WBTech_L3.7/internal/model"
+	"WBTech_L3.7/internal/service"
 	"github.com/gin-gonic/gin"
-	"github.com/golang-jwt/jwt/v5"
-	"github.com/wb-go/wbf/zlog"
 )
 
-func handlerFunc(logger zlog.Zerolog, f gin.HandlerFunc, requiredRoles ...string) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		logInfo := fmt.Sprintf("[%s] %s %s", time.Now().Format(time.RFC3339), c.Request.Method, c.Request.RequestURI)
-		logger.Info().Msg(logInfo)
+const sessionCookie = "warehouse_session"
 
-		authHeader := c.GetHeader("Authorization")
-		if authHeader == "" {
-			ReturnErrorResponse(c, logger, http.StatusUnauthorized, "unauthorized: missing header")
-			return
-		}
-
-		tokenString := strings.TrimPrefix(authHeader, "Bearer ")
-		claims := &model.Claims{}
-
-		token, err := jwt.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (interface{}, error) {
-			return jwtKey, nil
-		})
-
-		if err != nil || !token.Valid {
-			ReturnErrorResponse(c, logger, http.StatusUnauthorized, "invalid token")
-			return
-		}
-
-		if len(requiredRoles) > 0 {
-			allowed := false
-			for _, role := range requiredRoles {
-				if claims.Role == role {
-					allowed = true
-					break
-				}
+// SameSite cookies plus same-origin checks protect all state-changing routes.
+func sameOrigin(c *gin.Context) {
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("X-Frame-Options", "DENY")
+	c.Header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+	c.Header("Referrer-Policy", "same-origin")
+	c.Header("Cache-Control", "no-store")
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 65536)
+	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead && c.Request.Method != http.MethodOptions {
+		origin := c.GetHeader("Origin")
+		if origin != "" {
+			u, err := url.Parse(origin)
+			scheme := "http"
+			if c.Request.TLS != nil {
+				scheme = "https"
 			}
-
-			if !allowed {
-				ReturnErrorResponse(c, logger, http.StatusForbidden, "access denied: insufficient permissions")
+			// Behind a TLS proxy Secure cookies explicitly enable the HTTPS origin.
+			if err != nil || u.Host != c.Request.Host || (u.Scheme != scheme && !(u.Scheme == "https" && c.GetBool("secure_cookie"))) {
+				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "Запрос с другого сайта отклонён."})
 				return
 			}
 		}
-
-		c.Set("username", claims.Username)
-		c.Set("role", claims.Role)
-
+		if c.GetHeader("Sec-Fetch-Site") == "cross-site" {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "Запрос с другого сайта отклонён."})
+			return
+		}
+	}
+	c.Next()
+}
+func (h *Handler) protected(f gin.HandlerFunc, roles ...string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		token, _ := c.Cookie(sessionCookie)
+		user, err := h.services.Auth.Authenticate(c.Request.Context(), token)
+		if err != nil {
+			if errors.Is(err, service.ErrUnauthorized) {
+				h.cookie(c, "", -1)
+				h.authError(c, err)
+			} else {
+				h.authError(c, err)
+			}
+			return
+		}
+		c.Set("user", user)
+		c.Set("username", user.Username)
+		c.Set("role", user.Role)
+		if user.MustChangePassword && c.Request.URL.Path != "/auth/me" && c.Request.URL.Path != "/auth/password" {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "Сначала замените временный пароль.", "code": "password_change_required"})
+			return
+		}
+		if len(roles) > 0 {
+			allowed := false
+			for _, role := range roles {
+				if user.Role == role {
+					allowed = true
+				}
+			}
+			if !allowed {
+				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "Недостаточно прав. Обратитесь к администратору."})
+				return
+			}
+		}
 		f(c)
 	}
 }
+func currentUser(c *gin.Context) model.User { return c.MustGet("user").(model.User) }

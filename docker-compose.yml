@@ -8,7 +8,12 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     environment:
+      - APP_ADMIN_USERNAME=${APP_ADMIN_USERNAME:-}
+      - APP_ADMIN_PASSWORD=${APP_ADMIN_PASSWORD:-}
+      - APP_COOKIE_SECURE=${APP_COOKIE_SECURE:-false}
       - APP_HTTP_ADDR=${APP_HTTP_ADDR:-80}
       - APP_POSTGRES_USER=${APP_POSTGRES_USER}
       - APP_POSTGRES_PASS=${APP_POSTGRES_PASS}
@@ -26,8 +31,8 @@ services:
     networks:
       - db-net
     environment:
-      PGUSER: ${APP_POSTGRES_USER}
-      PGDATABASE: ${APP_POSTGRES_DB}
+      POSTGRES_USER: ${APP_POSTGRES_USER}
+      POSTGRES_DB: ${APP_POSTGRES_DB}
       POSTGRES_PASSWORD: ${APP_POSTGRES_PASS}
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U ${APP_POSTGRES_USER} -d ${APP_POSTGRES_DB}" ]
@@ -37,8 +42,6 @@ services:
       timeout: 10s
     ports:
       - "${APP_POSTGRES_PORT}:5432"
-    volumes:
-      - ./migrations/create_db.sql:/docker-entrypoint-initdb.d/create_database.sql
 
   migrate:
     image: migrate/migrate

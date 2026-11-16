@@ -1,0 +1,8 @@
+.git
+.idea
+.env
+.DS_Store
+**/.DS_Store
+*.pdf
+tmp
+output

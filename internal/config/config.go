@@ -7,24 +7,27 @@ import (
 )
 
 type Config struct {
-	HTTPAddr    string
-	DatabaseDSN string
+	HTTPAddr      string
+	DatabaseDSN   string
+	AdminUsername string
+	AdminPassword string
+	CookieSecure  bool
 }
 
 func Load() Config {
 	c := config.New()
-	err := c.LoadEnvFiles(".env")
-	if err != nil {
-		return Config{}
-	}
+	_ = c.LoadEnvFiles(".env")
 	c.EnableEnv("APP")
 
 	c.SetDefault("http.addr", "8080")
 	c.SetDefault("db.dsn", "postgres://postgres:postgres@localhost:5432/db_name?sslmode=disable")
 
 	return Config{
-		HTTPAddr:    c.GetString("http.addr"),
-		DatabaseDSN: getDatabaseDSN(c),
+		HTTPAddr:      c.GetString("http.addr"),
+		DatabaseDSN:   getDatabaseDSN(c),
+		AdminUsername: c.GetString("admin.username"),
+		AdminPassword: c.GetString("admin.password"),
+		CookieSecure:  c.GetBool("cookie.secure"),
 	}
 }
 

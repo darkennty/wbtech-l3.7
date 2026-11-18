@@ -43,7 +43,7 @@ func TestAuthIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer scoped.Close()
-	for _, name := range []string{"20260331173120_init.up.sql", "20261116000100_auth.up.sql"} {
+	for _, name := range []string{"20260331173120_init.up.sql", "20261116000100_auth.up.sql", "20261116000200_product_cards.up.sql", "20261117000100_product_catalog.up.sql", "20261117000200_wms.up.sql", "20261118000100_move_tasks.up.sql", "20261118000200_cell_conditions.up.sql"} {
 		b, err := os.ReadFile(filepath.Join("../../../migrations", name))
 		if err != nil {
 			t.Fatal(err)
@@ -130,15 +130,15 @@ func TestAuthIntegration(t *testing.T) {
 	request("PATCH", fmt.Sprintf("/users/%d", worker.ID), model.UserInput{Name: worker.Name, Role: "manager", Active: &active}, admin, 200)
 	request("GET", "/items", nil, viewer, 401)
 	manager := login("worker", "worker-personal-123")
-	request("POST", "/items", model.Item{Name: "Чай", Price: 10, Quantity: 3}, manager, 201)
+	request("POST", "/items", model.Item{Name: "Чай", Price: 10, Quantity: 0}, manager, 201)
 	request("DELETE", "/items/1", nil, manager, 403)
 	active = false
 	request("PATCH", fmt.Sprintf("/users/%d", worker.ID), model.UserInput{Name: worker.Name, Role: "manager", Active: &active}, admin, 200)
 	request("GET", "/items", nil, manager, 401)
-	request("POST", "/login", map[string]string{"username": "worker", "password": "worker-personal-123"}, nil, 401)
+	request("POST", "/login", map[string]string{"username": "worker", "password": "worker-personal-123"}, nil, 403)
 	active = true
 	request("PATCH", fmt.Sprintf("/users/%d", worker.ID), model.UserInput{Name: worker.Name, Role: "viewer", Active: &active, Password: "reset-password-123"}, admin, 200)
-	// Verify reset and reactivation via service to keep HTTP login attempts below the configured limit.
+	// Verify reset and reactivation through the same authentication service.
 	resetUser, resetToken, err := svc.Auth.Login(context.Background(), "worker", "reset-password-123")
 	if err != nil || !resetUser.MustChangePassword {
 		t.Fatal("password reset failed", err)

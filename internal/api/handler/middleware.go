@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"WBTech_L3.7/internal/model"
 	"WBTech_L3.7/internal/service"
@@ -16,10 +17,17 @@ const sessionCookie = "warehouse_session"
 func sameOrigin(c *gin.Context) {
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Header("X-Frame-Options", "DENY")
-	c.Header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+	c.Header("Content-Security-Policy", "default-src 'self'; script-src 'self'; img-src 'self' data: blob:; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 	c.Header("Referrer-Policy", "same-origin")
 	c.Header("Cache-Control", "no-store")
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 65536)
+	limit := int64(65536)
+	if c.Request.URL.Path == "/items" || (c.Request.Method == "PUT" && strings.HasPrefix(c.Request.URL.Path, "/items/")) {
+		limit = 28 << 20
+	}
+	if strings.HasPrefix(c.Request.URL.Path, "/wms/documents") {
+		limit = 512 << 10
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead && c.Request.Method != http.MethodOptions {
 		origin := c.GetHeader("Origin")
 		if origin != "" {

@@ -1,8 +1,8 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const roles = {admin:'Администратор', manager:'Кладовщик', viewer:'Наблюдатель'};
-const descriptions = {admin:'Все операции с товарами, журнал изменений и управление доступом сотрудников.',manager:'Просмотр, добавление и редактирование товаров. Без удаления и управления доступом.',viewer:'Только просмотр товаров. Изменение данных недоступно.'};
-const state = {user:null, users:[], items:[], editingUser:null, editingItem:null, deletingItem:null, page:null};
+const descriptions = {admin:'Товары, настройка складов, все операции, списание, инвентаризация и доступ сотрудников.',manager:'Товары, приёмка, перемещение, отгрузка и контроль качества. Списание и корректировку инвентаризации подтверждает администратор.',viewer:'Просмотр товаров, складов, остатков и документов. Изменение данных недоступно.'};
+const state = {user:null, users:[], items:[], editingUser:null, editingItem:null, page:null};
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date = value => new Date(value).toLocaleDateString('ru-RU');
 
@@ -23,23 +23,51 @@ async function api(path, options={}) {
 function busy(form, active, text='Сохраняем…') {
  form.dataset.busy=String(active);form.setAttribute('aria-busy',String(active));
  form.querySelectorAll('button').forEach(b=>{b.disabled=active;});
+ if(form.id==='item-form')form.querySelectorAll('input,select,textarea').forEach(el=>{el.disabled=active;});
  const b=form.querySelector('[type=submit]');if(!b)return;
- if(active){b.dataset.label=b.textContent;b.textContent=text;}else{b.textContent=b.dataset.label || b.textContent;}
+ if(active){b.style.minWidth=b.getBoundingClientRect().width+'px';b.dataset.label=b.textContent;b.textContent=text;}else{b.textContent=b.dataset.label || b.textContent;b.style.removeProperty('min-width');}
 }
 function clearErrors(form) {form.querySelector('.form-error')?.classList.remove('success');form.querySelectorAll('.field-error,.form-error').forEach(e=>e.textContent='');form.querySelectorAll('[aria-invalid]').forEach(e=>e.removeAttribute('aria-invalid'));}
+// Scroll exactly one owning surface. scrollIntoView would scroll every ancestor.
+function revealWithin(target, container, align='nearest') {
+ if(!target)return;
+ container ||= target.closest('.seat-viewport,.editor-sections,.wms-document-body,#product-detail-content,.editor-footer,dialog');
+ if(!container)return;
+ const box=container.getBoundingClientRect(),rect=target.getBoundingClientRect();
+ const top=box.top+container.clientTop,left=box.left+container.clientLeft;
+ const bottom=top+container.clientHeight,right=left+container.clientWidth;
+ const dy=align==='start'?rect.top-top:rect.top<top?rect.top-top:rect.bottom>bottom?Math.min(rect.top-top,rect.bottom-bottom):0;
+ const dx=rect.left<left?rect.left-left:rect.right>right?Math.min(rect.left-left,rect.right-right):0;
+ container.scrollTop+=dy;container.scrollLeft+=dx;
+}
+function focusWithin(target) {
+ if(!target)return;
+ target.focus({preventScroll:true});revealWithin(target);
+}
 function formError(form,error) {
  clearErrors(form);form.querySelector('.form-error').textContent=error.message;
- let first;
+ const unmatched=[];
  for(const [name,message] of Object.entries(error.fields || {})) {
-  const input=form.elements.namedItem(name);if(!input)continue;
-  input.setAttribute('aria-invalid','true');const target=$(input.id+'-error');if(target)target.textContent=message;first ||= input;
+  const control=name==='images' ? $('product-files') : name==='lines'? $('wms-lookup') : form.elements.namedItem(name);
+  const input=control?.setAttribute?control:control?.[0];
+  if(!input||input.type==='hidden')unmatched.push(message);
+  if(!input)continue;
+  input.setAttribute('aria-invalid','true');const target=$(name==='images'?'product-images-error':name==='lines'?'wms-lines-error':input.id+'-error');if(target)target.textContent=message;
  }
- if(first)first.focus();
+ if(unmatched.length)form.querySelector('.form-error').textContent+=' '+[...new Set(unmatched)].join(' ');
+ focusWithin(form.querySelector('[aria-invalid=true]:not([type=hidden])'));
 }
 function invalid(form, fields) {if(!Object.keys(fields).length)return false;formError(form,{message:'Проверьте отмеченные поля.',fields});return true;}
 function passwordIssue(value){if([...value].length<12)return 'Введите не менее 12 символов.';if(new TextEncoder().encode(value).length>72)return 'Пароль слишком длинный: максимум 72 байта (36 букв кириллицы).';if(!value.trim())return 'Пароль не должен состоять только из пробелов.';return '';}
+function generateTemporaryPassword(){
+ const alphabet='ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';let password='';
+ if(!window.crypto?.getRandomValues)throw new Error('Браузер не поддерживает безопасную генерацию пароля.');
+ while(password.length<24){const bytes=new Uint8Array(32);window.crypto.getRandomValues(bytes);for(const byte of bytes){if(byte>=216)continue;password+=alphabet[byte%54];if(password.length===24)break;}}
+ return password;
+}
 function flash(text) {$('notice').textContent=text;$('notice').hidden=false;}
 function showLogin(message='', success=false) {
+ navigationTrail.length=0;productReturnContext=null;preparedReturn=null;state.page=null;updateBackNavigation();
  state.user=null;state.page=null;state.users=[];state.items=[];
  document.querySelectorAll('dialog[open]').forEach(d=>{d.close();d.querySelector('form')?.reset();});
  $('app').hidden=true;$('loading').hidden=true;$('login-screen').hidden=false;
@@ -59,17 +87,50 @@ function enter(user) {
  $('access-nav').hidden=user.role!=='admin';
  document.querySelector('[data-page=inventory]').hidden=user.must_change_password;
  $('access-nav').hidden ||= user.must_change_password;
- showPage(user.must_change_password?'password':user.role==='admin'?'access':'inventory');
+ $('wms-nav').hidden=user.must_change_password;
+ $('logs-nav').hidden=user.must_change_password||user.role!=='admin';
+ $('home-nav').hidden=user.must_change_password;$('home-access').hidden=user.role!=='admin';$('home-logs').hidden=user.role!=='admin';
+ showPage(user.must_change_password?'password':'home');
 }
-function showPage(page) {
+const navigationTrail=[];
+let productReturnContext=null;
+let preparedReturn=null;
+function captureNavigation(){
+ return {dialogs:[...document.querySelectorAll('dialog[open]')].filter(d=>d.id).map(d=>d.id),page:state.page,scroll:window.scrollY,product:productReturnContext,
+  catalogPage:catalog.page,filters:Object.fromEntries(['catalog-query','catalog-category','catalog-status','catalog-sort','log-from','log-to','log-user','log-item-id'].map(id=>[id,$(id).value])),
+  warehouse:Object.fromEntries(['view','warehouse','stockPage','docPage','stockItem','stockQuery','stockCondition','docQuery','docKind','docStatus'].map(k=>[k,wms[k]]))};
+}
+function rememberProductReturn(){productReturnContext={id:catalog.detail.id,name:catalog.detail.name,scroll:$('product-detail-content').scrollTop};preparedReturn=captureNavigation();}
+function updateBackNavigation(){
+ const previous=navigationTrail.at(-1),button=$('navigation-back'),heading=state.page?$(state.page+'-page')?.querySelector('.page-heading'):null;
+ document.querySelectorAll('.page-heading.has-navigation-back').forEach(el=>el.classList.remove('has-navigation-back'));
+ if(heading){heading.prepend(button);if(previous)heading.classList.add('has-navigation-back');}
+ else $('main').prepend(button);
+ button.hidden=!previous;button.textContent=previous?.product?'← К товару «'+previous.product.name+'»':'← Назад';
+}
+$('home-brand').addEventListener('click',()=>{navigationTrail.length=0;productReturnContext=null;preparedReturn=null;updateBackNavigation();showPage('home',false);window.scrollTo({top:0,behavior:'instant'});});
+$('navigation-back').addEventListener('click',async()=>{
+ const previous=navigationTrail.pop();if(!previous)return;
+ Object.assign(wms,previous.warehouse);catalog.page=previous.catalogPage;
+ for(const [id,value] of Object.entries(previous.filters))$(id).value=value;
+ await showPage(previous.page,false);for(const id of previous.dialogs||[]){if(id!=='product-detail'&&!$(id).open)$(id).showModal();}window.scrollTo({top:previous.scroll,behavior:'instant'});
+ if(previous.product){await showProduct(previous.product.id);$('product-detail-content').scrollTop=previous.product.scroll;}
+});
+async function showPage(page,remember=true) {
  if(!state.user)return;
  if(state.user.must_change_password)page='password';
- if(page==='access'&&state.user.role!=='admin')return;
+ if(['access','logs'].includes(page)&&state.user.role!=='admin')return;
+ if(remember&&state.page&&(state.page!==page||productReturnContext))navigationTrail.push(preparedReturn||captureNavigation());
+ productReturnContext=null;preparedReturn=null;
+ document.querySelectorAll('dialog[open]').forEach(d=>d.close());
  state.page=page;
- for(const name of ['access','inventory','password']) $(name+'-page').hidden=name!==page;
+ updateBackNavigation();
+ for(const name of ['home','access','inventory','password','wms','logs']) $(name+'-page').hidden=name!==page;
  document.querySelectorAll('[data-page]').forEach(b=>{if(b.dataset.page===page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
- if(page==='access') loadUsers();
- if(page==='inventory') loadItems();
+ if(page==='access') await loadUsers();
+ if(page==='inventory') await loadItems();
+ if(page==='logs') await loadLogs();
+ if(page==='wms') await loadWMS();
  if(page==='password'){
   $('password-title').textContent=state.user.must_change_password?'Замените временный пароль':'Смена пароля';
   $('password-description').textContent=state.user.must_change_password?'Создайте личный пароль, чтобы начать работу. После сохранения войдите с новым паролем.':'После смены пароля потребуется войти снова на всех устройствах.';
@@ -101,7 +162,7 @@ $('password-form').addEventListener('submit',async e=>{
  try{await api('/auth/password',{method:'POST',body:JSON.stringify({current_password:current,new_password:next})});form.reset();showLogin('Пароль изменён. Войдите с новым паролем.',true);}catch(error){formError(form,error);}finally{busy(form,false);}
 });
 async function loadUsers() {
- $('users-error').hidden=true;$('users-body').innerHTML='<tr><td colspan="5" class="empty" role="status">Загружаем сотрудников…</td></tr>';
+ $('users-error').hidden=true;if(!$('users-body').children.length)$('users-body').innerHTML='<tr><td colspan="5" class="empty" role="status">Загружаем сотрудников…</td></tr>';
  try{const data=await api('/users');if(!state.user)return;state.users=data.users;renderUsers();}
  catch(error){$('users-body').innerHTML='';loadError('users-error',error,loadUsers);}
 }
@@ -117,25 +178,29 @@ $('users-body').addEventListener('click',e=>{const b=e.target.closest('[data-edi
 $('add-user').addEventListener('click',()=>openUser());
 $('user-role').addEventListener('change',()=>{$('role-description').textContent=descriptions[$('user-role').value];});
 const snapshots=new Map();
-function snapshot(form){return JSON.stringify([...new FormData(form).entries()]);}
+function snapshot(form){return JSON.stringify([...new FormData(form).entries()]) + (form.id==='item-form' ? productDirtyState() : '');}
 function openDialog(id){const dialog=$(id),form=dialog.querySelector('form');if(form){snapshots.set(id,snapshot(form));clearErrors(form);form.querySelector('.discard')?.setAttribute('hidden','');}dialog.showModal();}
 function closeDialog(id){const dialog=$(id),form=dialog.querySelector('form');if(form?.dataset.busy==='true')return;
- if(form&&snapshots.get(id)!==snapshot(form)){form.querySelector('.discard').hidden=false;form.querySelector('.discard-cancel').focus();return;}dialog.close();form?.reset();}
+ if(form&&snapshots.get(id)!==snapshot(form)){form.querySelector('.discard').hidden=false;focusWithin(form.querySelector('.discard-cancel'));return;}dialog.close();form?.reset();}
 for(const dialog of document.querySelectorAll('dialog')){
+ const heading=dialog.querySelector('.dialog-heading,.editor-header');
+ if(heading){heading.querySelector('[data-close]')?.remove();const back=document.createElement('button');back.type='button';back.className='secondary dialog-back';back.textContent='← Назад';back.addEventListener('click',()=>closeDialog(dialog.id));heading.prepend(back);}
+
  dialog.addEventListener('cancel',e=>{e.preventDefault();closeDialog(dialog.id);});
  dialog.querySelector('.discard-confirm')?.addEventListener('click',()=>{dialog.close();dialog.querySelector('form').reset();});
- dialog.querySelector('.discard-cancel')?.addEventListener('click',()=>{dialog.querySelector('.discard').hidden=true;dialog.querySelector('input').focus();});
+ dialog.querySelector('.discard-cancel')?.addEventListener('click',()=>{dialog.querySelector('.discard').hidden=true;focusWithin(dialog.querySelector('input:not([type=hidden]),select,textarea,button'));});
 }
 document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>closeDialog(b.dataset.close)));
 function openUser(id){
  const user=id?state.users.find(u=>u.id===id):null;state.editingUser=user;
+ let generatedPassword='';if(!user){try{generatedPassword=generateTemporaryPassword();}catch(error){flash(error.message);return;}}
  $('user-form').reset();$('user-dialog-title').textContent=user?'Доступ сотрудника':'Новый сотрудник';
- $('user-dialog-description').textContent=user?'Изменение роли, блокировка или сброс пароля завершат сеансы сотрудника.':'Создайте учётную запись и передайте сотруднику логин и временный пароль лично.';
+ $('user-dialog-description').textContent=user?'Изменение роли, блокировка или сброс пароля завершат сеансы сотрудника.':'Пароль будет создан автоматически и показан после сохранения.';
  $('user-name').value=user?.name||'';$('user-username').value=user?.username||'';$('user-username').disabled=!!user;
  $('user-role').value=user?.role||'viewer';$('role-description').textContent=descriptions[$('user-role').value];
  $('user-active-field').hidden=!user;$('user-active').value=String(user?.active??true);
- $('user-password-label').textContent=user?'Новый временный пароль (необязательно)':'Временный пароль';
- $('user-password-hint').textContent=user?'Оставьте пустым, чтобы сохранить пароль. При сбросе: от 12 символов; сотрудник заменит его при входе.':'От 12 символов. При первом входе сотрудник создаст личный пароль.';
+ $('user-password-field').hidden=!user;$('user-password-label').textContent='Новый временный пароль (необязательно)';
+ $('user-password-hint').textContent='Оставьте пустым, чтобы сохранить пароль. При сбросе сотрудник заменит его при входе.';$('user-password').value=generatedPassword;
  $('user-password').type='password';const reveal=$('user-form').querySelector('[data-reveal]');reveal.textContent='Показать';reveal.setAttribute('aria-pressed','false');
  $('user-submit').textContent=user?'Сохранить доступ':'Создать учётную запись';openDialog('user-dialog');
 }
@@ -149,28 +214,41 @@ $('user-form').addEventListener('submit',async e=>{
  try{await api(edit?'/users/'+edit.id:'/users',{method:edit?'PATCH':'POST',body:JSON.stringify(payload)});
  $('user-dialog').close();form.reset();
  if(!edit){$('user-search').value='';$('user-status').value='all';}
- flash(edit?`Доступ сотрудника «${payload.name}» сохранён.`:`Учётная запись «${payload.username}» создана. Передайте сотруднику логин и заданный временный пароль лично.`);await loadUsers();
+ if(edit&&payload.password)showUserCredentials(payload.name,payload.username,payload.password,true);else if(edit)flash(`Доступ сотрудника «${payload.name}» сохранён.`);else showUserCredentials(payload.name,payload.username,payload.password);
+ await loadUsers();
  }catch(error){formError(form,error);}finally{busy(form,false);}
 });
-async function loadItems(){
- $('add-item').hidden=state.user.role==='viewer';$('logs-section').hidden=state.user.role!=='admin';$('items-error').hidden=true;
- $('inventory-description').textContent=state.user.role==='viewer'?'Вам доступен просмотр. Для изменения товаров обратитесь к администратору.':'Текущие остатки и стоимость товаров.';
- $('items-body').innerHTML='<tr><td colspan="4" class="empty">Загружаем товары…</td></tr>';
- try{const data=await api('/items');if(!state.user)return;state.items=data.items||[];
- $('items-body').innerHTML=state.items.length?state.items.map(i=>`<tr><td><strong>${esc(i.name)}</strong><small>№ ${i.id}</small></td><td>${i.quantity} шт.</td><td>${Number(i.price).toLocaleString('ru-RU',{minimumFractionDigits:2})}</td><td>${state.user.role!=='viewer'?`<button class="secondary" data-edit-item="${i.id}">Изменить</button>`:'Только просмотр'} ${state.user.role==='admin'?`<button class="secondary" data-delete-item="${i.id}">Удалить</button>`:''}</td></tr>`).join(''):'<tr><td colspan="4" class="empty"><strong>Товаров пока нет</strong>Добавленные товары появятся здесь.</td></tr>';
- if(state.user.role==='admin')loadLogs();
- }catch(error){$('items-body').innerHTML='';loadError('items-error',error,loadItems);}
+let createdUserCredentials=null;
+function showUserCredentials(name,username,password,reset=false){
+ createdUserCredentials={username,password};$('user-credentials-title').textContent=reset?'Временный пароль обновлён':'Учётная запись создана';$('created-user-name').textContent=name;$('created-user-username').textContent=username;$('created-user-password').textContent=password;$('user-credentials-status').textContent='';$('user-credentials-dialog').showModal();
 }
-function openItem(id){const item=state.items.find(i=>i.id===id);state.editingItem=item;$('item-form').reset();$('item-title').textContent=item?'Изменить товар':'Новый товар';$('item-name').value=item?.name||'';$('item-quantity').value=item?.quantity??0;$('item-price').value=item?.price||'';openDialog('item-dialog');}
-$('add-item').addEventListener('click',()=>openItem());
-$('items-body').addEventListener('click',e=>{const edit=e.target.closest('[data-edit-item]'),del=e.target.closest('[data-delete-item]');if(edit)openItem(Number(edit.dataset.editItem));if(del){state.deletingItem=state.items.find(i=>i.id===Number(del.dataset.deleteItem));$('delete-description').textContent=`«${state.deletingItem.name}» будет удалён из списка. Восстановить товар автоматически нельзя. Запись останется в журнале.`;$('delete-dialog').querySelector('.form-error').textContent='';$('delete-dialog').showModal();}});
-$('item-form').addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget;if(!form.reportValidity())return;const payload={name:$('item-name').value.trim(),quantity:Number($('item-quantity').value),price:Number($('item-price').value)};if(!payload.name)return formError(form,new Error('Введите название товара.'));busy(form,true);try{await api(state.editingItem?'/items/'+state.editingItem.id:'/items',{method:state.editingItem?'PUT':'POST',body:JSON.stringify(payload)});$('item-dialog').close();form.reset();flash('Товар сохранён.');await loadItems();}catch(error){formError(form,error);}finally{busy(form,false);}});
-$('confirm-delete').addEventListener('click',async()=>{const b=$('confirm-delete');b.disabled=true;try{await api('/items/'+state.deletingItem.id,{method:'DELETE'});$('delete-dialog').close();flash('Товар удалён.');await loadItems();}catch(error){$('delete-dialog').querySelector('.form-error').textContent=error.message;}finally{b.disabled=false;}});
-async function loadLogs(){const target=$('logs-content');target.textContent='Загружаем журнал…';try{const query=new URLSearchParams({from:$('log-from').value,to:$('log-to').value,user:$('log-user').value.trim(),item_id:$('log-item-id').value});const data=await api('/items/logs?'+query);const logs=data.logs||[];target.innerHTML=logs.length?`<table><thead><tr><th>Товар</th><th>Действие</th><th>Сотрудник</th><th>Дата</th><th>Изменения</th></tr></thead><tbody>${logs.map(l=>`<tr><td>${esc(l.new_data?.name||l.old_data?.name||l.item_id)}</td><td>${esc({INSERT:'Добавление',UPDATE:'Изменение',DELETE:'Удаление'}[l.action]||l.action)}</td><td>${esc(l.changed_by)}</td><td>${date(l.changed_at)}</td><td class="log-details">${esc(logDetails(l))}</td></tr>`).join('')}</tbody></table>`:'<p class="empty">Изменений пока нет.</p>';}catch(error){target.textContent=error.message;}}
-function logDetails(log){const fields={name:'Название',quantity:'Количество',price:'Цена'};return Object.entries(fields).filter(([k])=>log.old_data?.[k]!==log.new_data?.[k]).map(([k,label])=>`${label}: ${log.old_data?.[k]??'—'} → ${log.new_data?.[k]??'—'}`).join('\n');}
+async function copyUserCredential(kind){
+ if(!createdUserCredentials)return;
+ const text=kind==='username'?createdUserCredentials.username:createdUserCredentials.password,label=kind==='username'?'Логин':'Пароль',status=$('user-credentials-status');let copied=false;
+ try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(text);copied=true;}}catch{}
+ if(!copied&&document.execCommand){const buffer=document.createElement('textarea');buffer.className='sr-only';buffer.value=text;document.body.append(buffer);buffer.select();try{copied=document.execCommand('copy');}catch{}buffer.remove();}
+ status.textContent=copied?label+' скопирован.':'Не удалось скопировать автоматически. Выделите значение и скопируйте вручную.';
+}
+$('copy-user-username').addEventListener('click',()=>copyUserCredential('username'));
+$('copy-user-password').addEventListener('click',()=>copyUserCredential('password'));
+$('user-credentials-dialog').addEventListener('close',()=>{createdUserCredentials=null;$('created-user-name').textContent='';$('created-user-username').textContent='';$('created-user-password').textContent='';$('user-credentials-status').textContent='';});
+async function loadLogs(){const target=$('logs-content');if(!target.children.length)target.textContent='Загружаем журнал…';try{const query=new URLSearchParams({from:$('log-from').value,to:$('log-to').value,user:$('log-user').value.trim(),item_id:$('log-item-id').value});const data=await api('/items/logs?'+query);const logs=data.logs||[];target.innerHTML=logs.length?`<table><thead><tr><th>Товар</th><th>Действие</th><th>Сотрудник</th><th>Дата</th><th>Изменения</th></tr></thead><tbody>${logs.map(l=>`<tr><td>${esc(l.item_name||l.new_data?.name||l.old_data?.name||'Товар удалён')}</td><td>${esc({INSERT:'Добавление',UPDATE:'Изменение',DELETE:'Удаление'}[l.action]||l.action)}</td><td>${esc(l.changed_by)}</td><td>${new Date(l.changed_at).toLocaleString('ru-RU')}</td><td class="log-details">${esc(logDetails(l))}</td></tr>`).join('')}</tbody></table>`:'<p class="empty">Изменений пока нет.</p>';}catch(error){target.textContent=error.message;}}
+function logDetails(log){
+ if(log.action==='INSERT')return 'Карточка создана'+(log.new_data?.sku?' · '+log.new_data.sku:'');
+ const before=log.old_data||{},after=log.new_data||{},changes=[];
+ const labels={name:'Название',description:'Описание',category:'Категория',quantity:'Количество',price:'Цена',status:'Статус',barcode:'Штрихкод',length_mm:'Длина, мм',width_mm:'Ширина, мм',height_mm:'Высота, мм',weight_g:'Вес, г'};
+ const value=(key,v)=>v==null||v===''?'—':typeof v==='boolean'?(v?'Да':'Нет'):key==='category'?categoryName(v):key==='status'?productStatus[v]||v:key==='storage_zone'?zones[v]||v:key==='unit'?productUnits[v]||v:String(v);
+ const compare=(key,label,a,b)=>{if(JSON.stringify(a)!==JSON.stringify(b))changes.push(`${label}: ${value(key,a)} → ${value(key,b)}`);};
+ for(const [key,label] of Object.entries(labels))compare(key,label,before[key],after[key]);
+ for(const key of detailKeys){const label=document.querySelector(`label[for="product-${key}"]`)?.textContent||key;compare(key,label,before.details?.[key],after.details?.[key]);}
+ const attrs=catalog.categories.find(c=>c.id===(after.category||before.category))?.attributes||catalog.categories.flatMap(c=>c.attributes);
+ for(const key of new Set([...Object.keys(before.characteristics||{}),...Object.keys(after.characteristics||{})]))compare(key,attrs.find(a=>a.key===key)?.label||key,before.characteristics?.[key],after.characteristics?.[key]);
+ if(before.images||after.images)changes.push(`Фотографии: ${before.images?.length||0} → ${after.images?.length||0}. Изменён состав или порядок.`);
+ return changes.join('\n')||'Карточка сохранена без изменения полей.';
+}
 $('reload-logs').addEventListener('click',loadLogs);
 $('log-filters').addEventListener('submit',e=>{e.preventDefault();if($('log-from').value&&$('log-to').value&&$('log-from').value>$('log-to').value){$('logs-content').textContent='Дата начала должна быть не позже даты окончания.';return;}loadLogs();});
 $('log-filters').addEventListener('reset',()=>{setTimeout(loadLogs,0);});
 // Remove obsolete demo credentials; permissions are never read from local storage.
 for(const key of ['wh_token','wh_role','wh_username']){try{localStorage.removeItem(key);}catch{}}
-(async()=>{try{const data=await api('/auth/me');enter(data.user);}catch(error){showLogin(error.status===401?'':error.message);}})();
+document.addEventListener('DOMContentLoaded',async()=>{try{const data=await api('/auth/me');enter(data.user);}catch(error){showLogin(error.status===401?'':error.message);}});

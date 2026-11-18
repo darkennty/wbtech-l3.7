@@ -27,6 +27,8 @@ services:
 
   db:
     image: postgres
+    volumes:
+      - warehouse-data:/var/lib/postgresql
     container_name: postgres_l3.7
     networks:
       - db-net
@@ -60,3 +62,8 @@ services:
 networks:
   db-net:
     driver: bridge
+
+volumes:
+  warehouse-data:
+    external: true
+    name: wbtech-l37-warehouse-data

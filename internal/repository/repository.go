@@ -10,7 +10,9 @@ import (
 )
 
 type Warehouse interface {
-	Create(ctx context.Context, item model.Item, user string) (int, error)
+	List(context.Context, model.ProductFilter) (model.ProductList, error)
+	Image(context.Context, int, string) ([]byte, string, error)
+	Create(ctx context.Context, item model.Item, user string) (int, string, error)
 	GetAll(ctx context.Context) ([]model.Item, error)
 	GetByID(ctx context.Context, id int) (*model.Item, error)
 	GetLogs(ctx context.Context, from, to time.Time, user, action string, itemID int) ([]model.InventoryLog, error)
@@ -20,12 +22,14 @@ type Warehouse interface {
 
 type Repository struct {
 	Auth Auth
+	WMS  *WMSRepository
 	Warehouse
 }
 
 func NewRepository(db *dbpg.DB, logger zlog.Zerolog) *Repository {
 	return &Repository{
 		Auth:      NewAuthRepository(db.Master),
+		WMS:       NewWMSRepository(db.Master),
 		Warehouse: NewWarehouseRepository(db, logger),
 	}
 }

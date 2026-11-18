@@ -2,17 +2,12 @@ package service
 
 import (
 	"context"
-	"errors"
 	"strconv"
 	"time"
 
 	"WBTech_L3.7/internal/model"
 	"WBTech_L3.7/internal/repository"
 )
-
-var ErrInvalidName = errors.New("incorrect item name (cannot be empty)")
-var ErrInvalidPrice = errors.New("incorrect item price (must be greater than zero)")
-var ErrInvalidQty = errors.New("incorrect item quantity (must be a non-negative number)")
 
 type WarehouseService struct {
 	repo repository.Warehouse
@@ -22,29 +17,28 @@ func NewWarehouseService(repo repository.Warehouse) *WarehouseService {
 	return &WarehouseService{repo: repo}
 }
 
-func (s *WarehouseService) CreateItem(ctx context.Context, item model.Item, user string) (int, error) {
-	if item.Name == "" {
-		return -1, ErrInvalidName
+func (s *WarehouseService) CreateItem(ctx context.Context, item model.Item, user string) (int, string, error) {
+	if item.Quantity != 0 {
+		return -1, "", &ValidationError{Fields: map[string]string{"quantity": "Остаток создаётся документом приёмки в разделе складских операций."}}
 	}
-	if item.Price <= 0 {
-		return -1, ErrInvalidPrice
+	for _, im := range item.Images {
+		if im.ID != "" {
+			return -1, "", repository.ErrImageOwnership
+		}
 	}
-	if item.Quantity < 0 {
-		return -1, ErrInvalidQty
+	if item.Status == "archived" && item.Quantity > 0 {
+		return -1, "", repository.ErrHasStock
+	}
+	if err := validateProduct(&item); err != nil {
+		return -1, "", err
 	}
 
 	return s.repo.Create(ctx, item, user)
 }
 
 func (s *WarehouseService) UpdateItem(ctx context.Context, item model.Item, user string) error {
-	if item.Name == "" {
-		return ErrInvalidName
-	}
-	if item.Price <= 0 {
-		return ErrInvalidPrice
-	}
-	if item.Quantity < 0 {
-		return ErrInvalidQty
+	if err := validateProduct(&item); err != nil {
+		return err
 	}
 
 	return s.repo.Update(ctx, item, user)
@@ -72,4 +66,14 @@ func (s *WarehouseService) GetAllItems(ctx context.Context) ([]model.Item, error
 }
 func (s *WarehouseService) DeleteItem(ctx context.Context, id int, user string) error {
 	return s.repo.Delete(ctx, id, user)
+}
+
+func (s *WarehouseService) ListItems(ctx context.Context, f model.ProductFilter) (model.ProductList, error) {
+	return s.repo.List(ctx, f)
+}
+func (s *WarehouseService) GetItem(ctx context.Context, id int) (*model.Item, error) {
+	return s.repo.GetByID(ctx, id)
+}
+func (s *WarehouseService) GetImage(ctx context.Context, id int, key string) ([]byte, string, error) {
+	return s.repo.Image(ctx, id, key)
 }

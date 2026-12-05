@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"WBTech_L3.7/internal/model"
+	"wms_app/internal/model"
 )
 
 const documentSelect = `SELECT id,number,kind,status,COALESCE(from_warehouse_id,0),COALESCE(to_warehouse_id,0),COALESCE(partner_id,0),COALESCE(source_document_id,0),reference,reason,version,created_by,created_at,updated_at,COALESCE(assigned_to,''),COALESCE(owner_id,0) FROM wms_documents `
@@ -63,10 +63,10 @@ func readDocument(ctx context.Context, q queryer, id int) (model.WMSDocument, er
 	}
 	return d, rows.Err()
 }
-func (r *WMSRepository) Document(ctx context.Context, id int) (model.WMSDocument, error) {
+func (r *Repository) Document(ctx context.Context, id int) (model.WMSDocument, error) {
 	return readDocument(ctx, r.db, id)
 }
-func (r *WMSRepository) Documents(ctx context.Context, f model.DocumentFilter) (model.DocumentList, error) {
+func (r *Repository) Documents(ctx context.Context, f model.DocumentFilter) (model.DocumentList, error) {
 	out := model.DocumentList{Documents: []model.WMSDocument{}, Page: f.Page, Limit: f.Limit}
 	where := `WHERE ($1='' OR kind=$1) AND ($2='' OR status=$2) AND ($3=0 OR from_warehouse_id=$3 OR to_warehouse_id=$3) AND ($4='%%' OR number ILIKE $4 OR reference ILIKE $4 OR reason ILIKE $4) AND ($5='' OR assigned_to=$5) AND (NOT $6 OR (kind='move' AND assigned_to IS NOT NULL))`
 	args := []any{f.Kind, f.Status, f.WarehouseID, "%" + f.Query + "%", f.AssignedTo, f.TasksOnly}
@@ -88,7 +88,7 @@ func (r *WMSRepository) Documents(ctx context.Context, f model.DocumentFilter) (
 	}
 	return out, rows.Err()
 }
-func (r *WMSRepository) Summary(ctx context.Context) (map[string]any, error) {
+func (r *Repository) Summary(ctx context.Context) (map[string]any, error) {
 	var raw []byte
 	e := r.db.QueryRowContext(ctx, `SELECT jsonb_build_object(
  'on_hand',(SELECT COALESCE(sum(quantity),0) FROM wms_stock),
@@ -104,7 +104,7 @@ func (r *WMSRepository) Summary(ctx context.Context) (map[string]any, error) {
 	}
 	return out, e
 }
-func (r *WMSRepository) SaveDocument(ctx context.Context, d model.WMSDocument, user string) (model.WMSDocument, error) {
+func (r *Repository) SaveDocument(ctx context.Context, d model.WMSDocument, user string) (model.WMSDocument, error) {
 	tx, e := r.begin(ctx, user)
 	if e != nil {
 		return d, e
@@ -379,7 +379,7 @@ func (r *WMSRepository) SaveDocument(ctx context.Context, d model.WMSDocument, u
 	return d, tx.Commit()
 }
 
-func (r *WMSRepository) Act(ctx context.Context, id int, action string, a model.WMSAction, user, role string) (model.WMSDocument, error) {
+func (r *Repository) Act(ctx context.Context, id int, action string, a model.WMSAction, user, role string) (model.WMSDocument, error) {
 	var d model.WMSDocument
 	if !validText(a.Reason, 0, 1000) {
 		return d, wmsField("reason", "Комментарий — до 1000 символов.")

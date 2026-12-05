@@ -3,17 +3,19 @@ package handler
 import (
 	"database/sql"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 
-	"WBTech_L3.7/internal/model"
-	"WBTech_L3.7/internal/repository"
-	"WBTech_L3.7/internal/service"
 	"github.com/gin-gonic/gin"
+
+	"wms_app/internal/model"
+	"wms_app/internal/repository"
+	"wms_app/internal/service"
 )
 
 func (h *Handler) handleProductCategories(c *gin.Context) {
-	ReturnResultResponse(c, 200, gin.H{"categories": service.ProductCategories()})
+	respond(c, 200, gin.H{"categories": service.ProductCategories()})
 }
 func (h *Handler) productError(c *gin.Context, e error) {
 	var validation *service.ValidationError
@@ -32,7 +34,7 @@ func (h *Handler) productError(c *gin.Context, e error) {
 	case errors.Is(e, repository.ErrStockRequirements), errors.Is(e, repository.ErrProductConflict), errors.Is(e, repository.ErrImageOwnership), errors.Is(e, repository.ErrHasStock):
 		c.AbortWithStatusJSON(409, gin.H{"error": e.Error()})
 	default:
-		h.logger.Error().Err(e).Msg("product operation failed")
+		slog.Error("product operation failed", "error", e)
 		c.AbortWithStatusJSON(500, gin.H{"error": "Не удалось выполнить операцию с товаром. Попробуйте ещё раз."})
 	}
 }
@@ -61,12 +63,12 @@ func (h *Handler) handleCreate(c *gin.Context) {
 	if !bindProduct(c, &i) {
 		return
 	}
-	id, sku, e := h.services.CreateItem(c.Request.Context(), i, c.GetString("username"))
+	id, sku, e := h.services.CreateItem(c.Request.Context(), i, currentUser(c).Username)
 	if e != nil {
 		h.productError(c, e)
 		return
 	}
-	ReturnResultResponse(c, 201, gin.H{"id": id, "sku": sku})
+	respond(c, 201, gin.H{"id": id, "sku": sku})
 }
 func (h *Handler) handleUpdate(c *gin.Context) {
 	id, ok := productID(c)
@@ -78,11 +80,11 @@ func (h *Handler) handleUpdate(c *gin.Context) {
 		return
 	}
 	i.ID = id
-	if e := h.services.UpdateItem(c.Request.Context(), i, c.GetString("username")); e != nil {
+	if e := h.services.UpdateItem(c.Request.Context(), i, currentUser(c).Username); e != nil {
 		h.productError(c, e)
 		return
 	}
-	ReturnResultResponse(c, 200, gin.H{"id": id})
+	respond(c, 200, gin.H{"id": id})
 }
 func (h *Handler) handleGetAll(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
@@ -97,31 +99,31 @@ func (h *Handler) handleGetAll(c *gin.Context) {
 	if runes := []rune(q); len(runes) > 200 {
 		q = string(runes[:200])
 	}
-	res, e := h.services.ListItems(c.Request.Context(), model.ProductFilter{Query: q, Category: c.Query("category"), Status: c.Query("status"), Sort: c.Query("sort"), Page: page, Limit: limit})
+	res, e := h.services.Store.List(c.Request.Context(), model.ProductFilter{Query: q, Category: c.Query("category"), Status: c.Query("status"), Sort: c.Query("sort"), Page: page, Limit: limit})
 	if e != nil {
 		h.productError(c, e)
 		return
 	}
-	ReturnResultResponse(c, 200, res)
+	respond(c, 200, res)
 }
 func (h *Handler) handleGetItem(c *gin.Context) {
 	id, ok := productID(c)
 	if !ok {
 		return
 	}
-	i, e := h.services.GetItem(c.Request.Context(), id)
+	i, e := h.services.Store.GetByID(c.Request.Context(), id)
 	if e != nil {
 		h.productError(c, e)
 		return
 	}
-	ReturnResultResponse(c, 200, gin.H{"item": i})
+	respond(c, 200, gin.H{"item": i})
 }
 func (h *Handler) handleImage(c *gin.Context) {
 	id, ok := productID(c)
 	if !ok {
 		return
 	}
-	b, mime, e := h.services.GetImage(c.Request.Context(), id, c.Param("image"))
+	b, mime, e := h.services.Store.Image(c.Request.Context(), id, c.Param("image"))
 	if e != nil {
 		h.productError(c, e)
 		return
@@ -134,16 +136,16 @@ func (h *Handler) handleGetLogs(c *gin.Context) {
 		h.productError(c, e)
 		return
 	}
-	ReturnResultResponse(c, 200, gin.H{"logs": res})
+	respond(c, 200, gin.H{"logs": res})
 }
 func (h *Handler) handleDelete(c *gin.Context) {
 	id, ok := productID(c)
 	if !ok {
 		return
 	}
-	if e := h.services.DeleteItem(c.Request.Context(), id, c.GetString("username")); e != nil {
+	if e := h.services.Store.Delete(c.Request.Context(), id, currentUser(c).Username); e != nil {
 		h.productError(c, e)
 		return
 	}
-	ReturnResultResponse(c, 200, gin.H{"id": id})
+	respond(c, 200, gin.H{"id": id})
 }

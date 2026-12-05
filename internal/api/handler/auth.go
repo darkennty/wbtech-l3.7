@@ -3,18 +3,20 @@ package handler
 import (
 	"database/sql"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 
-	"WBTech_L3.7/internal/model"
-	"WBTech_L3.7/internal/repository"
-	"WBTech_L3.7/internal/service"
 	"github.com/gin-gonic/gin"
+
+	"wms_app/internal/model"
+	"wms_app/internal/repository"
+	"wms_app/internal/service"
 )
 
 func (h *Handler) cookie(c *gin.Context, token string, maxAge int) {
 	c.SetSameSite(http.SameSiteStrictMode)
-	c.SetCookie(sessionCookie, token, maxAge, "/", "", h.CookieSecure, true)
+	c.SetCookie(sessionCookie, token, maxAge, "/", "", h.cookieSecure, true)
 }
 func (h *Handler) authError(c *gin.Context, err error) {
 	var validation *service.ValidationError
@@ -36,7 +38,7 @@ func (h *Handler) authError(c *gin.Context, err error) {
 	case errors.Is(err, sql.ErrNoRows):
 		c.AbortWithStatusJSON(404, gin.H{"error": "Сотрудник не найден. Обновите список."})
 	default:
-		h.logger.Error().Err(err).Msg("auth operation failed")
+		slog.Error("auth operation failed", "error", err)
 		c.AbortWithStatusJSON(500, gin.H{"error": "Не удалось выполнить действие. Попробуйте ещё раз."})
 	}
 }
@@ -68,7 +70,7 @@ func (h *Handler) handleLogin(c *gin.Context) {
 		}
 	}
 	h.cookie(c, token, 8*60*60)
-	ReturnResultResponse(c, 200, gin.H{"user": u})
+	respond(c, 200, gin.H{"user": u})
 }
 func (h *Handler) handleLogout(c *gin.Context) {
 	token, _ := c.Cookie(sessionCookie)
@@ -77,10 +79,10 @@ func (h *Handler) handleLogout(c *gin.Context) {
 		return
 	}
 	h.cookie(c, "", -1)
-	ReturnResultResponse(c, 200, gin.H{"message": "Вы вышли из системы."})
+	respond(c, 200, gin.H{"message": "Вы вышли из системы."})
 }
 func (h *Handler) handleMe(c *gin.Context) {
-	ReturnResultResponse(c, 200, gin.H{"user": currentUser(c)})
+	respond(c, 200, gin.H{"user": currentUser(c)})
 }
 func (h *Handler) handleUsers(c *gin.Context) {
 	users, err := h.services.Auth.Users(c.Request.Context())
@@ -88,7 +90,7 @@ func (h *Handler) handleUsers(c *gin.Context) {
 		h.authError(c, err)
 		return
 	}
-	ReturnResultResponse(c, 200, gin.H{"users": users})
+	respond(c, 200, gin.H{"users": users})
 }
 func (h *Handler) handleCreateUser(c *gin.Context) {
 	var in model.UserInput
@@ -100,7 +102,7 @@ func (h *Handler) handleCreateUser(c *gin.Context) {
 		h.authError(c, err)
 		return
 	}
-	ReturnResultResponse(c, 201, gin.H{"user": u})
+	respond(c, 201, gin.H{"user": u})
 }
 func (h *Handler) handleUpdateUser(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
@@ -116,7 +118,7 @@ func (h *Handler) handleUpdateUser(c *gin.Context) {
 		h.authError(c, err)
 		return
 	}
-	ReturnResultResponse(c, 200, gin.H{"message": "Доступ сохранён."})
+	respond(c, 200, gin.H{"message": "Доступ сохранён."})
 }
 func (h *Handler) handlePassword(c *gin.Context) {
 	var in struct {
@@ -131,5 +133,5 @@ func (h *Handler) handlePassword(c *gin.Context) {
 		return
 	}
 	h.cookie(c, "", -1)
-	ReturnResultResponse(c, 200, gin.H{"message": "Пароль изменён. Войдите с новым паролем."})
+	respond(c, 200, gin.H{"message": "Пароль изменён. Войдите с новым паролем."})
 }

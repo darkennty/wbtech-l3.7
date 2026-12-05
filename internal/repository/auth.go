@@ -7,30 +7,15 @@ import (
 	"errors"
 	"time"
 
-	"WBTech_L3.7/internal/model"
 	"github.com/lib/pq"
+
+	"wms_app/internal/model"
 )
 
 var ErrUserExists = errors.New("user exists")
 var ErrAccessDenied = errors.New("admin access revoked")
 var ErrSelfAccess = errors.New("cannot change own access")
 var ErrCredentialsChanged = errors.New("credentials changed")
-
-type Auth interface {
-	Bootstrap(context.Context, model.User) error
-	UserByUsername(context.Context, string) (model.User, error)
-	Users(context.Context) ([]model.User, error)
-	CreateUser(context.Context, int, model.User) (model.User, error)
-	UpdateAccess(context.Context, int, int, string, string, bool, string) error
-	ChangePassword(context.Context, int, string, string) error
-	CreateSession(context.Context, int, string, string, time.Time) error
-	SessionUser(context.Context, string) (model.User, error)
-	DeleteSession(context.Context, string) error
-}
-
-type AuthRepository struct{ db *sql.DB }
-
-func NewAuthRepository(db *sql.DB) *AuthRepository { return &AuthRepository{db: db} }
 
 const userColumns = `id, username, name, role, active, password_hash, must_change_password, created_at`
 
@@ -41,12 +26,12 @@ func scanUser(row scanner) (u model.User, err error) {
 	return
 }
 
-func (r *AuthRepository) UserByUsername(ctx context.Context, username string) (model.User, error) {
+func (r *Repository) UserByUsername(ctx context.Context, username string) (model.User, error) {
 	return scanUser(r.db.QueryRowContext(ctx, `SELECT `+userColumns+` FROM users WHERE username=$1`, username))
 }
 
 // Bootstrap is serialized across instances and never overwrites existing accounts.
-func (r *AuthRepository) Bootstrap(ctx context.Context, u model.User) error {
+func (r *Repository) Bootstrap(ctx context.Context, u model.User) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -72,7 +57,7 @@ func (r *AuthRepository) Bootstrap(ctx context.Context, u model.User) error {
 	return tx.Commit()
 }
 
-func (r *AuthRepository) Users(ctx context.Context) ([]model.User, error) {
+func (r *Repository) Users(ctx context.Context) ([]model.User, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT `+userColumns+` FROM users ORDER BY created_at DESC, id DESC`)
 	if err != nil {
 		return nil, err
@@ -89,7 +74,7 @@ func (r *AuthRepository) Users(ctx context.Context) ([]model.User, error) {
 	return users, rows.Err()
 }
 
-func (r *AuthRepository) CreateUser(ctx context.Context, actor int, u model.User) (model.User, error) {
+func (r *Repository) CreateUser(ctx context.Context, actor int, u model.User) (model.User, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return u, err
@@ -113,7 +98,7 @@ func (r *AuthRepository) CreateUser(ctx context.Context, actor int, u model.User
 	return u, tx.Commit()
 }
 
-func (r *AuthRepository) UpdateAccess(ctx context.Context, actor, id int, name, role string, active bool, hash string) error {
+func (r *Repository) UpdateAccess(ctx context.Context, actor, id int, name, role string, active bool, hash string) error {
 	// Every administrator retains their own access, so the last active admin cannot be removed.
 	if actor == id {
 		return ErrSelfAccess
@@ -145,7 +130,7 @@ func (r *AuthRepository) UpdateAccess(ctx context.Context, actor, id int, name, 
 	return tx.Commit()
 }
 
-func (r *AuthRepository) ChangePassword(ctx context.Context, id int, oldHash, newHash string) error {
+func (r *Repository) ChangePassword(ctx context.Context, id int, oldHash, newHash string) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -171,7 +156,7 @@ func (r *AuthRepository) ChangePassword(ctx context.Context, id int, oldHash, ne
 	return tx.Commit()
 }
 
-func (r *AuthRepository) CreateSession(ctx context.Context, id int, credentialHash, tokenHash string, expires time.Time) error {
+func (r *Repository) CreateSession(ctx context.Context, id int, credentialHash, tokenHash string, expires time.Time) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -193,10 +178,10 @@ func (r *AuthRepository) CreateSession(ctx context.Context, id int, credentialHa
 	}
 	return tx.Commit()
 }
-func (r *AuthRepository) SessionUser(ctx context.Context, hash string) (model.User, error) {
+func (r *Repository) SessionUser(ctx context.Context, hash string) (model.User, error) {
 	return scanUser(r.db.QueryRowContext(ctx, `SELECT `+userColumns+` FROM users WHERE active AND id=(SELECT user_id FROM sessions WHERE token_hash=$1 AND expires_at>now())`, hash))
 }
-func (r *AuthRepository) DeleteSession(ctx context.Context, hash string) error {
+func (r *Repository) DeleteSession(ctx context.Context, hash string) error {
 	_, err := r.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash=$1`, hash)
 	return err
 }

@@ -3,7 +3,6 @@ package handler
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -11,56 +10,22 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
-	"WBTech_L3.7/internal/model"
-	"WBTech_L3.7/internal/repository"
-	"WBTech_L3.7/internal/service"
 	"github.com/gin-gonic/gin"
-	"github.com/wb-go/wbf/dbpg"
-	"github.com/wb-go/wbf/zlog"
+
+	"wms_app/internal/model"
+	"wms_app/internal/repository"
+	"wms_app/internal/service"
 )
 
 func TestWMSIntegration(t *testing.T) {
-	dsn := os.Getenv("WAREHOUSE_TEST_DSN")
-	if dsn == "" {
-		t.Skip("set WAREHOUSE_TEST_DSN for PostgreSQL integration tests")
-	}
-	db, e := sql.Open("postgres", dsn)
-	if e != nil {
-		t.Fatal(e)
-	}
-	defer db.Close()
-	schema := fmt.Sprintf("wms_test_%d", time.Now().UnixNano())
-	if _, e = db.Exec(`CREATE SCHEMA ` + schema); e != nil {
-		t.Fatal(e)
-	}
-	defer db.Exec(`DROP SCHEMA ` + schema + ` CASCADE`)
-	scoped, e := sql.Open("postgres", dsn+"&search_path="+schema)
-	if e != nil {
-		t.Fatal(e)
-	}
-	defer scoped.Close()
-	files, e := filepath.Glob("../../../migrations/*.up.sql")
-	if e != nil {
-		t.Fatal(e)
-	}
-	for _, file := range files {
-		b, e := os.ReadFile(file)
-		if e != nil {
-			t.Fatal(e)
-		}
-		if _, e = scoped.Exec(string(b)); e != nil {
-			t.Fatalf("%s: %v", file, e)
-		}
-	}
-	zlog.InitConsole()
+	scoped := integrationDB(t)
+	var e error
 	gin.SetMode(gin.TestMode)
-	svc := service.NewService(repository.NewRepository(&dbpg.DB{Master: scoped}, zlog.Logger))
+	svc := service.New(repository.New(scoped))
 	if e = svc.Auth.Bootstrap(context.Background(), "admin", "wms-password-123"); e != nil {
 		t.Fatal(e)
 	}
@@ -71,7 +36,7 @@ func TestWMSIntegration(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	router := NewHandler(svc, zlog.Logger).InitRoutes()
+	router := NewRouter(svc, false)
 	call := func(method, path string, payload any) *httptest.ResponseRecorder {
 		body, _ := json.Marshal(payload)
 		req := httptest.NewRequest(method, "http://warehouse.test"+path, bytes.NewReader(body))
@@ -631,7 +596,7 @@ func TestWMSIntegration(t *testing.T) {
 		if taskList.Total != 0 {
 			t.Fatal("task filter leaked unrelated tasks")
 		}
-		_, err := svc.WMS.Act(context.Background(), task.ID, "assign", model.WMSAction{Version: version, AssignedTo: "runner", RequestKey: "task-assignment-retry"}, "admin", "admin")
+		_, err := svc.Store.Act(context.Background(), task.ID, "assign", model.WMSAction{Version: version, AssignedTo: "runner", RequestKey: "task-assignment-retry"}, "admin", "admin")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -639,14 +604,14 @@ func TestWMSIntegration(t *testing.T) {
 			t.Fatal("assignment retry doubled reservation")
 		}
 		for _, action := range []string{"complete", "reject"} {
-			if _, err := svc.WMS.Act(context.Background(), task.ID, action, model.WMSAction{Version: task.Version, RequestKey: "unauthorized-task", Reason: "Не моя задача"}, "stranger", "manager"); err == nil {
+			if _, err := svc.Store.Act(context.Background(), task.ID, action, model.WMSAction{Version: task.Version, RequestKey: "unauthorized-task", Reason: "Не моя задача"}, "stranger", "manager"); err == nil {
 				t.Fatal("another worker executed task")
 			}
 		}
 		act(task, "post", model.WMSAction{}, 409)
 		act(task, "cancel", model.WMSAction{}, 409)
 		act(task, "reject", model.WMSAction{}, 422)
-		done, err := svc.WMS.Act(context.Background(), task.ID, "reject", model.WMSAction{Version: task.Version, RequestKey: "task-rejection", Reason: "Проход перекрыт"}, "runner", "manager")
+		done, err := svc.Store.Act(context.Background(), task.ID, "reject", model.WMSAction{Version: task.Version, RequestKey: "task-rejection", Reason: "Проход перекрыт"}, "runner", "manager")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -665,14 +630,14 @@ func TestWMSIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		a := model.WMSAction{Version: task.Version, RequestKey: "task-completion"}
-		done, err = svc.WMS.Act(context.Background(), task.ID, "complete", a, "runner", "manager")
+		done, err = svc.Store.Act(context.Background(), task.ID, "complete", a, "runner", "manager")
 		if err != nil {
 			t.Fatal(err)
 		}
 		if done.Status != "completed" || stock(receiving, item.ID, "good").Quantity != 3 || stock(receiving, item.ID, "good").Reserved != 0 || stock(storage, item.ID, "good").Quantity != 3 || total(item.ID) != 6 {
 			t.Fatal("task movement stock mismatch")
 		}
-		if _, err = svc.WMS.Act(context.Background(), task.ID, "complete", a, "runner", "manager"); err != nil {
+		if _, err = svc.Store.Act(context.Background(), task.ID, "complete", a, "runner", "manager"); err != nil {
 			t.Fatal(err)
 		}
 		if stock(storage, item.ID, "good").Quantity != 3 {

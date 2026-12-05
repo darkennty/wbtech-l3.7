@@ -11,10 +11,9 @@ import (
 	"reflect"
 	"time"
 
-	"WBTech_L3.7/internal/model"
 	"github.com/lib/pq"
-	"github.com/wb-go/wbf/dbpg"
-	"github.com/wb-go/wbf/zlog"
+
+	"wms_app/internal/model"
 )
 
 var ErrProductConflict = errors.New("Карточка уже изменена другим сотрудником. Закройте редактор и откройте карточку заново; ваши изменения пока не сохранены.")
@@ -24,14 +23,6 @@ var ErrImagesTooLarge = errors.New("Общий размер фотографий
 var ErrStockRequirements = errors.New("Нельзя менять категорию и требования хранения товара с остатком или незавершённой отправкой. Создайте отдельный артикул либо сначала завершите складские операции.")
 var ErrHasStock = errors.New("Нельзя архивировать товар с остатком. Сначала завершите складские операции.")
 
-type WarehouseRepository struct {
-	db     *dbpg.DB
-	logger zlog.Zerolog
-}
-
-func NewWarehouseRepository(db *dbpg.DB, logger zlog.Zerolog) *WarehouseRepository {
-	return &WarehouseRepository{db: db, logger: logger}
-}
 func productDBError(err error) error {
 	var e *pq.Error
 	if errors.As(err, &e) && e.Code == "23505" && e.Constraint == "items_barcode_unique" {
@@ -39,23 +30,9 @@ func productDBError(err error) error {
 	}
 	return err
 }
-func (r *WarehouseRepository) transaction(ctx context.Context, user string) (*sql.Tx, error) {
-	tx, e := r.db.Master.BeginTx(ctx, nil)
-	if e != nil {
-		return nil, e
-	}
-	if _, e = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, inventoryLock); e != nil {
-		tx.Rollback()
-		return nil, e
-	}
-	if _, e = tx.ExecContext(ctx, `SELECT set_config('my.username',$1,true)`, user); e != nil {
-		tx.Rollback()
-		return nil, e
-	}
-	return tx, nil
-}
-func (r *WarehouseRepository) Create(ctx context.Context, i model.Item, user string) (int, string, error) {
-	tx, e := r.transaction(ctx, user)
+
+func (r *Repository) Create(ctx context.Context, i model.Item, user string) (int, string, error) {
+	tx, e := r.begin(ctx, user)
 	if e != nil {
 		return 0, "", e
 	}
@@ -75,8 +52,8 @@ func (r *WarehouseRepository) Create(ctx context.Context, i model.Item, user str
 	}
 	return i.ID, i.SKU, tx.Commit()
 }
-func (r *WarehouseRepository) Update(ctx context.Context, i model.Item, user string) error {
-	tx, e := r.transaction(ctx, user)
+func (r *Repository) Update(ctx context.Context, i model.Item, user string) error {
+	tx, e := r.begin(ctx, user)
 	if e != nil {
 		return e
 	}
@@ -148,7 +125,7 @@ func (r *WarehouseRepository) Update(ctx context.Context, i model.Item, user str
 		return string(b)
 	}
 	if oldCategory != i.Category || physical(old) != physical(i.Details) {
-		e = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM wms_stock s JOIN wms_lots l ON l.id=s.lot_id JOIN wms_cells c ON c.id=s.cell_id JOIN wms_zones z ON z.id=c.zone_id JOIN wms_warehouses w ON w.id=z.warehouse_id WHERE l.item_id=$1 AND s.quantity>0 AND NOT w.legacy) OR EXISTS(SELECT 1 FROM wms_document_lines l JOIN wms_documents d ON d.id=l.document_id WHERE l.item_id=$1 AND d.status IN ('reserved','shipped','partial'))`, i.ID).Scan(&sensitive)
+		e = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM wms_stock s JOIN wms_lots l ON l.id=s.lot_id WHERE l.item_id=$1 AND s.quantity>0) OR EXISTS(SELECT 1 FROM wms_document_lines l JOIN wms_documents d ON d.id=l.document_id WHERE l.item_id=$1 AND d.status IN ('reserved','shipped','partial'))`, i.ID).Scan(&sensitive)
 		if e != nil {
 			return e
 		}
@@ -233,8 +210,8 @@ func saveImages(ctx context.Context, tx *sql.Tx, id int, images []model.ProductI
 }
 
 // DELETE is retained for old clients, but now archives instead of losing product history.
-func (r *WarehouseRepository) Delete(ctx context.Context, id int, user string) error {
-	tx, e := r.transaction(ctx, user)
+func (r *Repository) Delete(ctx context.Context, id int, user string) error {
+	tx, e := r.begin(ctx, user)
 	if e != nil {
 		return e
 	}
@@ -271,26 +248,22 @@ func scanProduct(row scanner) (model.Item, error) {
 	e = json.Unmarshal(images, &i.Images)
 	return i, e
 }
-func (r *WarehouseRepository) GetByID(ctx context.Context, id int) (*model.Item, error) {
-	i, e := scanProduct(r.db.Master.QueryRowContext(ctx, productSelect+`WHERE i.id=$1`, id))
+func (r *Repository) GetByID(ctx context.Context, id int) (*model.Item, error) {
+	i, e := scanProduct(r.db.QueryRowContext(ctx, productSelect+`WHERE i.id=$1`, id))
 	return &i, e
 }
-func (r *WarehouseRepository) GetAll(ctx context.Context) ([]model.Item, error) {
-	list, e := r.List(ctx, model.ProductFilter{Page: 1, Limit: 50})
-	return list.Items, e
-}
-func (r *WarehouseRepository) List(ctx context.Context, f model.ProductFilter) (model.ProductList, error) {
+func (r *Repository) List(ctx context.Context, f model.ProductFilter) (model.ProductList, error) {
 	out := model.ProductList{Items: []model.Item{}, Page: f.Page, Limit: f.Limit}
 	q := "%" + f.Query + "%"
 	where := `WHERE ($1='%%' OR i.name ILIKE $1 OR i.sku ILIKE $1 OR i.barcode ILIKE $1 OR i.details->>'vendor_code' ILIKE $1 OR i.details->>'group_code' ILIKE $1) AND ($2='' OR i.category=$2) AND ($3='' OR i.status=$3)`
-	if e := r.db.Master.QueryRowContext(ctx, `SELECT count(*) FROM items i `+where, q, f.Category, f.Status).Scan(&out.Total); e != nil {
+	if e := r.db.QueryRowContext(ctx, `SELECT count(*) FROM items i `+where, q, f.Category, f.Status).Scan(&out.Total); e != nil {
 		return out, e
 	}
 	order := map[string]string{"name": "i.name,i.id", "price_asc": "i.price,i.id", "price_desc": "i.price DESC,i.id", "updated": "i.updated_at DESC,i.id DESC"}[f.Sort]
 	if order == "" {
 		order = "i.updated_at DESC,i.id DESC"
 	}
-	rows, e := r.db.Master.QueryContext(ctx, productSelect+where+` ORDER BY `+order+` LIMIT $4 OFFSET $5`, q, f.Category, f.Status, f.Limit, (f.Page-1)*f.Limit)
+	rows, e := r.db.QueryContext(ctx, productSelect+where+` ORDER BY `+order+` LIMIT $4 OFFSET $5`, q, f.Category, f.Status, f.Limit, (f.Page-1)*f.Limit)
 	if e != nil {
 		return out, e
 	}
@@ -304,14 +277,14 @@ func (r *WarehouseRepository) List(ctx context.Context, f model.ProductFilter) (
 	}
 	return out, rows.Err()
 }
-func (r *WarehouseRepository) Image(ctx context.Context, id int, imageID string) ([]byte, string, error) {
+func (r *Repository) Image(ctx context.Context, id int, imageID string) ([]byte, string, error) {
 	var b []byte
 	var mime string
-	e := r.db.Master.QueryRowContext(ctx, `SELECT content,mime FROM product_images WHERE item_id=$1 AND id=$2`, id, imageID).Scan(&b, &mime)
+	e := r.db.QueryRowContext(ctx, `SELECT content,mime FROM product_images WHERE item_id=$1 AND id=$2`, id, imageID).Scan(&b, &mime)
 	return b, mime, e
 }
-func (r *WarehouseRepository) GetLogs(ctx context.Context, from, to time.Time, user, action string, itemID int) ([]model.InventoryLog, error) {
-	query := `SELECT id,item_id,action,old_data-'image_data',new_data-'image_data',changed_by,changed_at,COALESCE(new_data->>'name',old_data->>'name',(SELECT name FROM items WHERE items.id=l.item_id),(SELECT COALESCE(h.new_data->>'name',h.old_data->>'name') FROM inventory_log h WHERE h.item_id=l.item_id AND COALESCE(h.new_data->>'name',h.old_data->>'name') IS NOT NULL ORDER BY h.id DESC LIMIT 1),'Товар удалён') FROM inventory_log l WHERE changed_at BETWEEN $1 AND $2 AND EXISTS (SELECT 1 FROM users u WHERE u.username=l.changed_by)`
+func (r *Repository) GetLogs(ctx context.Context, from, to time.Time, user, action string, itemID int) ([]model.InventoryLog, error) {
+	query := `SELECT id,item_id,action,old_data,new_data,changed_by,changed_at,COALESCE(new_data->>'name',old_data->>'name',(SELECT name FROM items WHERE items.id=l.item_id),(SELECT COALESCE(h.new_data->>'name',h.old_data->>'name') FROM inventory_log h WHERE h.item_id=l.item_id AND COALESCE(h.new_data->>'name',h.old_data->>'name') IS NOT NULL ORDER BY h.id DESC LIMIT 1),'Товар удалён') FROM inventory_log l WHERE changed_at BETWEEN $1 AND $2 AND EXISTS (SELECT 1 FROM users u WHERE u.username=l.changed_by)`
 	args := []any{from, to}
 	if user != "" {
 		args = append(args, "%"+user+"%")
@@ -325,7 +298,7 @@ func (r *WarehouseRepository) GetLogs(ctx context.Context, from, to time.Time, u
 		args = append(args, itemID)
 		query += fmt.Sprintf(" AND item_id=$%d", len(args))
 	}
-	rows, e := r.db.Master.QueryContext(ctx, query+` ORDER BY id DESC LIMIT 200`, args...)
+	rows, e := r.db.QueryContext(ctx, query+` ORDER BY id DESC LIMIT 200`, args...)
 	if e != nil {
 		return nil, e
 	}

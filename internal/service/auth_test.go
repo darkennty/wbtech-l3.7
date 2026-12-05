@@ -7,13 +7,13 @@ import (
 	"testing"
 	"time"
 
-	"WBTech_L3.7/internal/model"
-	"WBTech_L3.7/internal/repository"
 	"golang.org/x/crypto/bcrypt"
+
+	"wms_app/internal/model"
 )
 
 type authStub struct {
-	repository.Auth
+	authStore
 	user      model.User
 	err       error
 	tokenHash string

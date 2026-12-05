@@ -8,7 +8,7 @@ import (
 	"image/png"
 	"testing"
 
-	"WBTech_L3.7/internal/model"
+	"wms_app/internal/model"
 )
 
 func productFixture() model.Item {

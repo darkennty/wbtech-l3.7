@@ -12,9 +12,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"WBTech_L3.7/internal/model"
-	"WBTech_L3.7/internal/repository"
 	"golang.org/x/crypto/bcrypt"
+
+	"wms_app/internal/model"
+	"wms_app/internal/repository"
 )
 
 var ErrInvalidCredentials = errors.New("Неверный логин или пароль. Проверьте данные и попробуйте ещё раз.")
@@ -25,12 +26,24 @@ type ValidationError struct{ Fields map[string]string }
 
 func (e *ValidationError) Error() string { return "Проверьте отмеченные поля." }
 
+type authStore interface {
+	Bootstrap(context.Context, model.User) error
+	UserByUsername(context.Context, string) (model.User, error)
+	Users(context.Context) ([]model.User, error)
+	CreateUser(context.Context, int, model.User) (model.User, error)
+	UpdateAccess(context.Context, int, int, string, string, bool, string) error
+	ChangePassword(context.Context, int, string, string) error
+	CreateSession(context.Context, int, string, string, time.Time) error
+	SessionUser(context.Context, string) (model.User, error)
+	DeleteSession(context.Context, string) error
+}
+
 type AuthService struct {
-	repo      repository.Auth
+	repo      authStore
 	dummyHash []byte
 }
 
-func NewAuthService(repo repository.Auth) *AuthService {
+func NewAuthService(repo authStore) *AuthService {
 	hash, _ := bcrypt.GenerateFromPassword([]byte("unused-password-for-timing"), bcrypt.DefaultCost)
 	return &AuthService{repo: repo, dummyHash: hash}
 }

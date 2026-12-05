@@ -14,8 +14,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"WBTech_L3.7/internal/model"
 	_ "golang.org/x/image/webp"
+
+	"wms_app/internal/model"
 )
 
 func attr(key, label, kind string, required bool, options ...string) model.Attribute {

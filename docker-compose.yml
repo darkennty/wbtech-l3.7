@@ -1,69 +1,55 @@
+name: wms_app
+
+x-app: &app
+  image: wms_app:local
+  environment: &db-settings
+    APP_POSTGRES_HOST: db
+    APP_POSTGRES_PORT: 5432
+    APP_POSTGRES_DB: ${APP_POSTGRES_DB}
+    APP_POSTGRES_USER: ${APP_POSTGRES_USER}
+    APP_POSTGRES_PASS: ${APP_POSTGRES_PASS}
+    APP_POSTGRES_SSL_MODE: ${APP_POSTGRES_SSL_MODE:-disable}
+
 services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: ${APP_POSTGRES_DB}
+      POSTGRES_USER: ${APP_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${APP_POSTGRES_PASS}
+    volumes:
+      - data:/var/lib/postgresql
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    ports:
+      - "${APP_POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  seed:
+    <<: *app
+    pull_policy: never
+    command: ["seed-demo"]
+    depends_on:
+      db:
+        condition: service_healthy
 
   app:
+    <<: *app
     build: .
-    container_name: warehouse_api
+    environment:
+      <<: *db-settings
+      APP_HTTP_ADDR: ${APP_HTTP_ADDR:-80}
+      APP_ADMIN_USERNAME: ${APP_ADMIN_USERNAME:-}
+      APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-}
+      APP_COOKIE_SECURE: ${APP_COOKIE_SECURE:-false}
+    depends_on:
+      seed:
+        condition: service_completed_successfully
     ports:
       - "8080:${APP_HTTP_ADDR:-80}"
-    depends_on:
-      db:
-        condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
-    environment:
-      - APP_ADMIN_USERNAME=${APP_ADMIN_USERNAME:-}
-      - APP_ADMIN_PASSWORD=${APP_ADMIN_PASSWORD:-}
-      - APP_COOKIE_SECURE=${APP_COOKIE_SECURE:-false}
-      - APP_HTTP_ADDR=${APP_HTTP_ADDR:-80}
-      - APP_POSTGRES_USER=${APP_POSTGRES_USER}
-      - APP_POSTGRES_PASS=${APP_POSTGRES_PASS}
-      - APP_POSTGRES_HOST=db
-      - APP_POSTGRES_PORT=${APP_POSTGRES_PORT:-5432}
-      - APP_POSTGRES_DB=${APP_POSTGRES_DB}
-      - APP_POSTGRES_SSL_MODE=${APP_POSTGRES_SSL_MODE:-disable}
-      - DATABASE_URL=postgres://${APP_POSTGRES_USER}:${APP_POSTGRES_PASS}@db:${APP_POSTGRES_PORT:-5432}/${APP_POSTGRES_DB}?sslmode=${APP_POSTGRES_SSL_MODE:-disable}
-    networks:
-      - db-net
-
-  db:
-    image: postgres
-    volumes:
-      - warehouse-data:/var/lib/postgresql
-    container_name: postgres_l3.7
-    networks:
-      - db-net
-    environment:
-      POSTGRES_USER: ${APP_POSTGRES_USER}
-      POSTGRES_DB: ${APP_POSTGRES_DB}
-      POSTGRES_PASSWORD: ${APP_POSTGRES_PASS}
-    healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U ${APP_POSTGRES_USER} -d ${APP_POSTGRES_DB}" ]
-      interval: 10s
-      retries: 5
-      start_period: 30s
-      timeout: 10s
-    ports:
-      - "${APP_POSTGRES_PORT}:5432"
-
-  migrate:
-    image: migrate/migrate
-    container_name: migrations_l3.7
-    networks:
-      - db-net
-    volumes:
-      - ./migrations:/migrations
-    command: [ "-path", "/migrations", "-database",  "postgres://${APP_POSTGRES_USER}:${APP_POSTGRES_PASS}@db:${APP_POSTGRES_PORT}/${APP_POSTGRES_DB}?sslmode=${APP_POSTGRES_SSL_MODE}", "up"]
-    links:
-      - db
-    depends_on:
-      db:
-        condition: service_healthy
-
-networks:
-  db-net:
-    driver: bridge
 
 volumes:
-  warehouse-data:
-    external: true
-    name: wbtech-l37-warehouse-data
+  data:

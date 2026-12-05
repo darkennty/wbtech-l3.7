@@ -2,31 +2,28 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
-	"github.com/wb-go/wbf/dbpg"
+	_ "github.com/lib/pq"
 )
 
-func NewPostgresDB(ctx context.Context, dsn string) (*dbpg.DB, error) {
-	db, err := dbpg.New(dsn, nil, &dbpg.Options{
-		MaxIdleConns: 5,
-		MaxOpenConns: 10,
-	})
+type Repository struct{ db *sql.DB }
 
+func New(db *sql.DB) *Repository { return &Repository{db: db} }
+
+func Open(ctx context.Context, dsn string) (*sql.DB, error) {
+	db, err := sql.Open("postgres", dsn)
 	if err != nil {
 		return nil, err
 	}
-
+	db.SetMaxIdleConns(5)
+	db.SetMaxOpenConns(10)
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-
-	if err = db.Master.PingContext(ctx); err != nil {
-		_ = db.Master.Close()
-		for _, s := range db.Slaves {
-			_ = s.Close()
-		}
+	if err := db.PingContext(ctx); err != nil {
+		db.Close()
 		return nil, err
 	}
-
 	return db, nil
 }

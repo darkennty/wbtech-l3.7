@@ -1,1 +1,0 @@
-CREATE DATABASE warehouse_control_db;

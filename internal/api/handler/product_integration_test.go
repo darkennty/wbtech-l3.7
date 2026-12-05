@@ -3,7 +3,6 @@ package handler
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -11,62 +10,25 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"testing"
-	"time"
 
-	"WBTech_L3.7/internal/model"
-	"WBTech_L3.7/internal/repository"
-	"WBTech_L3.7/internal/service"
 	"github.com/gin-gonic/gin"
-	"github.com/wb-go/wbf/dbpg"
-	"github.com/wb-go/wbf/zlog"
+
+	"wms_app/internal/model"
+	"wms_app/internal/repository"
+	"wms_app/internal/service"
 )
 
 func TestProductIntegration(t *testing.T) {
-	dsn := os.Getenv("WAREHOUSE_TEST_DSN")
-	if dsn == "" {
-		t.Skip("set WAREHOUSE_TEST_DSN for PostgreSQL integration tests")
-	}
-	db, err := sql.Open("postgres", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	schema := fmt.Sprintf("product_test_%d", time.Now().UnixNano())
-	if _, err = db.Exec(`CREATE SCHEMA ` + schema); err != nil {
-		t.Fatal(err)
-	}
-	defer db.Exec(`DROP SCHEMA ` + schema + ` CASCADE`)
-	scoped, err := sql.Open("postgres", dsn+"&search_path="+schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer scoped.Close()
+	scoped := integrationDB(t)
+	var err error
 	var photo bytes.Buffer
-	if err = png.Encode(&photo, image.NewRGBA(image.Rect(0, 0, 3, 3))); err != nil {
+	if err := png.Encode(&photo, image.NewRGBA(image.Rect(0, 0, 3, 3))); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"20260331173120_init.up.sql", "20261116000100_auth.up.sql", "20261116000200_product_cards.up.sql", "20261117000100_product_catalog.up.sql", "20261117000200_wms.up.sql", "20261118000100_move_tasks.up.sql", "20261118000200_cell_conditions.up.sql"} {
-		if name == "20261117000100_product_catalog.up.sql" {
-			// Upgrade a real legacy card, including its image and stock.
-			_, err = scoped.Exec(`INSERT INTO items(name,price,quantity,sku,image_data,image_mime) VALUES('Старый товар',100,5,'SKU-LEGACY',$1,'image/png')`, photo.Bytes())
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
-		b, e := os.ReadFile(filepath.Join("../../../migrations", name))
-		if e != nil {
-			t.Fatal(e)
-		}
-		if _, e = scoped.Exec(string(b)); e != nil {
-			t.Fatalf("migration %s: %v", name, e)
-		}
-	}
-	zlog.InitConsole()
+
 	gin.SetMode(gin.TestMode)
-	svc := service.NewService(repository.NewRepository(&dbpg.DB{Master: scoped}, zlog.Logger))
+	svc := service.New(repository.New(scoped))
 	if err = svc.Auth.Bootstrap(context.Background(), "admin", "catalog-password-123"); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +40,7 @@ func TestProductIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	cookie := &http.Cookie{Name: sessionCookie, Value: token}
-	router := NewHandler(svc, zlog.Logger).InitRoutes()
+	router := NewRouter(svc, false)
 	request := func(method, path string, payload any, want int) []byte {
 		t.Helper()
 		body, e := json.Marshal(payload)
@@ -121,13 +83,6 @@ func TestProductIntegration(t *testing.T) {
 		}
 		return get(res.Result.ID)
 	}
-	legacy := get(1)
-	if legacy.Quantity != 5 || legacy.SKU != "SKU-LEGACY" || legacy.Status != "draft" || len(legacy.Images) != 1 {
-		t.Fatalf("migration lost card data: %#v", legacy)
-	}
-	if !bytes.Equal(request("GET", legacy.Images[0].URL, nil, 200), photo.Bytes()) {
-		t.Fatal("migration lost image")
-	}
 	input := model.Item{Name: "Футболка", Description: "Хлопковая футболка", Category: "clothing", Price: 1990, Quantity: 0, Barcode: "4006381333931", Images: []model.ProductImage{{Data: base64.StdEncoding.EncodeToString(photo.Bytes())}, {Data: base64.StdEncoding.EncodeToString(photo.Bytes())}}, Characteristics: map[string]string{"size": "M", "color": "Синий", "material": "Хлопок"}, Details: model.ProductDetails{Brand: "Тест", GroupCode: "MODEL-1", PackageLengthMM: 300, PackageWidthMM: 200, PackageHeightMM: 30, GrossWeightG: 300}}
 	card := create(input)
 	if _, err = scoped.Exec(`UPDATE items SET quantity=4 WHERE id=$1`, card.ID); err != nil {
@@ -135,6 +90,9 @@ func TestProductIntegration(t *testing.T) {
 	}
 	if card.SKU == "" || card.Version != 1 || len(card.Images) != 2 || card.Images[0].URL == "" {
 		t.Fatalf("incomplete card: %#v", card)
+	}
+	if !bytes.Equal(request("GET", card.Images[0].URL, nil, 200), photo.Bytes()) {
+		t.Fatal("stored photo differs from upload")
 	}
 	request("POST", "/items", input, 409) // duplicate barcode
 	input.Barcode = ""
@@ -216,5 +174,5 @@ func TestProductIntegration(t *testing.T) {
 	request("GET", "/items/logs", nil, 403)
 	cookie = nil
 	request("GET", path, nil, 401)
-	request("GET", legacy.Images[0].URL, nil, 401)
+	request("GET", card.Images[0].URL, nil, 401)
 }

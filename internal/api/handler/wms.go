@@ -4,11 +4,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strconv"
 
-	"WBTech_L3.7/internal/model"
-	"WBTech_L3.7/internal/repository"
 	"github.com/gin-gonic/gin"
+
+	"wms_app/internal/model"
+	"wms_app/internal/repository"
 )
 
 func (h *Handler) wmsError(c *gin.Context, e error) {
@@ -19,7 +21,7 @@ func (h *Handler) wmsError(c *gin.Context, e error) {
 	case errors.Is(e, sql.ErrNoRows):
 		c.AbortWithStatusJSON(404, gin.H{"error": "Запись не найдена. Обновите страницу."})
 	default:
-		h.logger.Error().Err(e).Msg("WMS operation failed")
+		slog.Error("WMS operation failed", "error", e)
 		c.AbortWithStatusJSON(500, gin.H{"error": "Не удалось выполнить складскую операцию. Изменения не сохранены. Попробуйте ещё раз."})
 	}
 }
@@ -41,20 +43,20 @@ func wmsPage(c *gin.Context) (int, int) {
 	return p, l
 }
 func (h *Handler) wmsStructure(c *gin.Context) {
-	v, e := h.services.WMS.Structure(c.Request.Context())
+	v, e := h.services.Store.Structure(c.Request.Context())
 	if e != nil {
 		h.wmsError(c, e)
 		return
 	}
-	ReturnResultResponse(c, 200, v)
+	respond(c, 200, v)
 }
 func (h *Handler) wmsSummary(c *gin.Context) {
-	v, e := h.services.WMS.Summary(c.Request.Context())
+	v, e := h.services.Store.Summary(c.Request.Context())
 	if e != nil {
 		h.wmsError(c, e)
 		return
 	}
-	ReturnResultResponse(c, 200, v)
+	respond(c, 200, v)
 }
 func (h *Handler) wmsConfiguration(c *gin.Context) {
 	var raw json.RawMessage
@@ -69,54 +71,54 @@ func (h *Handler) wmsConfiguration(c *gin.Context) {
 			return
 		}
 	}
-	id, e := h.services.WMS.SaveConfiguration(c.Request.Context(), c.Param("entity"), id, raw, c.GetString("username"))
+	id, e := h.services.Store.SaveConfiguration(c.Request.Context(), c.Param("entity"), id, raw, currentUser(c).Username)
 	if e != nil {
 		h.wmsError(c, e)
 		return
 	}
-	ReturnResultResponse(c, 200, gin.H{"id": id})
+	respond(c, 200, gin.H{"id": id})
 }
 func (h *Handler) wmsStock(c *gin.Context) {
 	p, l := wmsPage(c)
-	v, e := h.services.WMS.Stock(c.Request.Context(), model.StockFilter{OwnerID: wmsInt(c, "owner_id"), Query: c.Query("q"), Condition: c.Query("condition"), WarehouseID: wmsInt(c, "warehouse_id"), CellID: wmsInt(c, "cell_id"), StockID: wmsInt(c, "stock_id"), ItemID: wmsInt(c, "item_id"), Page: p, Limit: l, AvailableOnly: c.Query("available") == "true"})
+	v, e := h.services.Store.Stock(c.Request.Context(), model.StockFilter{OwnerID: wmsInt(c, "owner_id"), Query: c.Query("q"), Condition: c.Query("condition"), WarehouseID: wmsInt(c, "warehouse_id"), CellID: wmsInt(c, "cell_id"), StockID: wmsInt(c, "stock_id"), ItemID: wmsInt(c, "item_id"), Page: p, Limit: l, AvailableOnly: c.Query("available") == "true"})
 	if e != nil {
 		h.wmsError(c, e)
 		return
 	}
-	ReturnResultResponse(c, 200, v)
+	respond(c, 200, v)
 }
 func (h *Handler) wmsStockHistory(c *gin.Context) {
 	id, ok := productID(c)
 	if !ok {
 		return
 	}
-	v, e := h.services.WMS.StockHistory(c.Request.Context(), id)
+	v, e := h.services.Store.StockHistory(c.Request.Context(), id)
 	if e != nil {
 		h.wmsError(c, e)
 		return
 	}
-	ReturnResultResponse(c, 200, gin.H{"movements": v})
+	respond(c, 200, gin.H{"movements": v})
 }
 func (h *Handler) wmsDocuments(c *gin.Context) {
 	p, l := wmsPage(c)
-	v, e := h.services.WMS.Documents(c.Request.Context(), model.DocumentFilter{Query: c.Query("q"), Kind: c.Query("kind"), Status: c.Query("status"), AssignedTo: c.Query("assigned_to"), TasksOnly: c.Query("tasks") == "true", WarehouseID: wmsInt(c, "warehouse_id"), Page: p, Limit: l})
+	v, e := h.services.Store.Documents(c.Request.Context(), model.DocumentFilter{Query: c.Query("q"), Kind: c.Query("kind"), Status: c.Query("status"), AssignedTo: c.Query("assigned_to"), TasksOnly: c.Query("tasks") == "true", WarehouseID: wmsInt(c, "warehouse_id"), Page: p, Limit: l})
 	if e != nil {
 		h.wmsError(c, e)
 		return
 	}
-	ReturnResultResponse(c, 200, v)
+	respond(c, 200, v)
 }
 func (h *Handler) wmsDocument(c *gin.Context) {
 	id, ok := productID(c)
 	if !ok {
 		return
 	}
-	v, e := h.services.WMS.Document(c.Request.Context(), id)
+	v, e := h.services.Store.Document(c.Request.Context(), id)
 	if e != nil {
 		h.wmsError(c, e)
 		return
 	}
-	ReturnResultResponse(c, 200, gin.H{"document": v})
+	respond(c, 200, gin.H{"document": v})
 }
 func (h *Handler) wmsSaveDocument(c *gin.Context) {
 	var d model.WMSDocument
@@ -132,12 +134,12 @@ func (h *Handler) wmsSaveDocument(c *gin.Context) {
 	} else {
 		d.ID = 0
 	}
-	v, e := h.services.WMS.SaveDocument(c.Request.Context(), d, c.GetString("username"))
+	v, e := h.services.Store.SaveDocument(c.Request.Context(), d, currentUser(c).Username)
 	if e != nil {
 		h.wmsError(c, e)
 		return
 	}
-	ReturnResultResponse(c, 200, gin.H{"document": v})
+	respond(c, 200, gin.H{"document": v})
 }
 func (h *Handler) wmsAction(c *gin.Context) {
 	id, ok := productID(c)
@@ -148,30 +150,30 @@ func (h *Handler) wmsAction(c *gin.Context) {
 	if !bind(c, &a) {
 		return
 	}
-	v, e := h.services.WMS.Act(c.Request.Context(), id, c.Param("action"), a, c.GetString("username"), c.GetString("role"))
+	v, e := h.services.Store.Act(c.Request.Context(), id, c.Param("action"), a, currentUser(c).Username, currentUser(c).Role)
 	if e != nil {
 		h.wmsError(c, e)
 		return
 	}
-	ReturnResultResponse(c, 200, gin.H{"document": v})
+	respond(c, 200, gin.H{"document": v})
 }
 
 func (h *Handler) wmsWorkers(c *gin.Context) {
-	v, e := h.services.WMS.Workers(c.Request.Context())
+	v, e := h.services.Store.Workers(c.Request.Context())
 	if e != nil {
 		h.wmsError(c, e)
 		return
 	}
-	ReturnResultResponse(c, 200, gin.H{"workers": v})
+	respond(c, 200, gin.H{"workers": v})
 }
 
 func (h *Handler) wmsSellers(c *gin.Context) {
-	sellers, err := h.services.WMS.Sellers(c.Request.Context(), c.Query("q"), wmsInt(c, "id"))
+	sellers, err := h.services.Store.Sellers(c.Request.Context(), c.Query("q"), wmsInt(c, "id"))
 	if err != nil {
 		h.wmsError(c, err)
 		return
 	}
-	ReturnResultResponse(c, 200, gin.H{"sellers": sellers})
+	respond(c, 200, gin.H{"sellers": sellers})
 }
 
 func (h *Handler) wmsDeleteWarehouse(c *gin.Context) {
@@ -179,9 +181,9 @@ func (h *Handler) wmsDeleteWarehouse(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := h.services.WMS.DeleteWarehouse(c.Request.Context(), id, c.GetString("username")); err != nil {
+	if err := h.services.Store.DeleteWarehouse(c.Request.Context(), id, currentUser(c).Username); err != nil {
 		h.wmsError(c, err)
 		return
 	}
-	ReturnResultResponse(c, 200, gin.H{"deleted": id})
+	respond(c, 200, gin.H{"deleted": id})
 }

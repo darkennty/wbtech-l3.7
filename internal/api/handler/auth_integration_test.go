@@ -8,53 +8,24 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
-	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
-	"WBTech_L3.7/internal/model"
-	"WBTech_L3.7/internal/repository"
-	"WBTech_L3.7/internal/service"
 	"github.com/gin-gonic/gin"
-	_ "github.com/lib/pq"
-	"github.com/wb-go/wbf/dbpg"
-	"github.com/wb-go/wbf/zlog"
+
+	"wms_app/internal/model"
+	"wms_app/internal/repository"
+	"wms_app/internal/service"
 )
 
-// Only runs against an explicitly supplied test database. Every run owns a separate schema.
 func TestAuthIntegration(t *testing.T) {
-	dsn := os.Getenv("WAREHOUSE_TEST_DSN")
-	if dsn == "" {
-		t.Skip("set WAREHOUSE_TEST_DSN for PostgreSQL integration tests")
-	}
-	db, err := sql.Open("postgres", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	schema := fmt.Sprintf("auth_test_%d", os.Getpid())
-	if _, err = db.Exec(`CREATE SCHEMA ` + schema); err != nil {
-		t.Fatal(err)
-	}
-	defer db.Exec(`DROP SCHEMA ` + schema + ` CASCADE`)
-	scoped, err := sql.Open("postgres", dsn+"&search_path="+schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer scoped.Close()
-	for _, name := range []string{"20260331173120_init.up.sql", "20261116000100_auth.up.sql", "20261116000200_product_cards.up.sql", "20261117000100_product_catalog.up.sql", "20261117000200_wms.up.sql", "20261118000100_move_tasks.up.sql", "20261118000200_cell_conditions.up.sql"} {
-		b, err := os.ReadFile(filepath.Join("../../../migrations", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err = scoped.Exec(string(b)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	zlog.InitConsole()
-	repo := repository.NewRepository(&dbpg.DB{Master: scoped}, zlog.Logger)
-	svc := service.NewService(repo)
+	scoped := integrationDB(t)
+	var err error
+	repo := repository.New(scoped)
+	svc := service.New(repo)
 	if err = svc.Auth.Bootstrap(context.Background(), "admin", "initial-password-123"); err != nil {
 		t.Fatal(err)
 	}
@@ -63,8 +34,7 @@ func TestAuthIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	gin.SetMode(gin.TestMode)
-	h := NewHandler(svc, zlog.Logger)
-	router := h.InitRoutes()
+	router := NewRouter(svc, false)
 	request := func(method, path string, payload any, cookie *http.Cookie, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		body, _ := json.Marshal(payload)
@@ -163,7 +133,7 @@ func TestAuthIntegration(t *testing.T) {
 		t.Fatal("audit missing", err)
 	}
 	// Concurrent administrators cannot remove the last administrator.
-	admin2, err := repo.Auth.CreateUser(context.Background(), me.ID, model.User{Username: "admin2", Name: "Admin 2", Role: "admin", PasswordHash: hash})
+	admin2, err := repo.CreateUser(context.Background(), me.ID, model.User{Username: "admin2", Name: "Admin 2", Role: "admin", PasswordHash: hash})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,11 +145,53 @@ func TestAuthIntegration(t *testing.T) {
 		wg.Add(1)
 		go func(pair [2]int) {
 			defer wg.Done()
-			_ = repo.Auth.UpdateAccess(context.Background(), pair[0], pair[1], "Admin", "viewer", true, "")
+			_ = repo.UpdateAccess(context.Background(), pair[0], pair[1], "Admin", "viewer", true, "")
 		}(pair)
 	}
 	wg.Wait()
 	if err = scoped.QueryRow(`SELECT count(*) FROM users WHERE active AND role='admin'`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("last admin invariant: count=%d err=%v", count, err)
 	}
+}
+
+func integrationDB(t *testing.T) *sql.DB {
+	t.Helper()
+	dsn := os.Getenv("WAREHOUSE_TEST_DSN")
+	if dsn == "" {
+		t.Skip("set WAREHOUSE_TEST_DSN for PostgreSQL integration tests")
+	}
+	u, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("postgres", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	schema := fmt.Sprintf("wms_test_%d", time.Now().UnixNano())
+	if _, err := db.Exec("CREATE SCHEMA " + schema); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := db.Exec("DROP SCHEMA " + schema + " CASCADE"); err != nil {
+			t.Error(err)
+		}
+	})
+	q := u.Query()
+	q.Set("search_path", schema)
+	u.RawQuery = q.Encode()
+	scoped, err := sql.Open("postgres", u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { scoped.Close() })
+	ddl, err := os.ReadFile("../../../db/schema.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scoped.Exec(string(ddl)); err != nil {
+		t.Fatal(err)
+	}
+	return scoped
 }

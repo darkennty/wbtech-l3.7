@@ -11,8 +11,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"WBTech_L3.7/internal/model"
 	"github.com/lib/pq"
+
+	"wms_app/internal/model"
 )
 
 const inventoryLock = 71837001
@@ -39,10 +40,7 @@ func wmsDBError(e error) error {
 	return e
 }
 
-type WMSRepository struct{ db *sql.DB }
-
-func NewWMSRepository(db *sql.DB) *WMSRepository { return &WMSRepository{db: db} }
-func (r *WMSRepository) begin(ctx context.Context, user string) (*sql.Tx, error) {
+func (r *Repository) begin(ctx context.Context, user string) (*sql.Tx, error) {
 	tx, e := r.db.BeginTx(ctx, nil)
 	if e != nil {
 		return nil, e
@@ -63,7 +61,7 @@ type queryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-func (r *WMSRepository) Structure(ctx context.Context) (model.WMSStructure, error) {
+func (r *Repository) Structure(ctx context.Context) (model.WMSStructure, error) {
 	out := model.WMSStructure{Warehouses: []model.Facility{}, Partners: []model.Partner{}, Zones: []model.Zone{}, Cells: []model.Cell{}}
 	rows, e := r.db.QueryContext(ctx, `SELECT id,code,name,address,active,city FROM wms_warehouses ORDER BY name,id`)
 	if e != nil {
@@ -144,7 +142,7 @@ func validText(s string, min, max int) bool {
 	n := utf8.RuneCountInString(strings.TrimSpace(s))
 	return n >= min && n <= max
 }
-func (r *WMSRepository) SaveConfiguration(ctx context.Context, kind string, id int, raw json.RawMessage, user string) (int, error) {
+func (r *Repository) SaveConfiguration(ctx context.Context, kind string, id int, raw json.RawMessage, user string) (int, error) {
 	tx, e := r.begin(ctx, user)
 	if e != nil {
 		return 0, e
@@ -395,7 +393,7 @@ func scanStock(row scanner) (model.Stock, error) {
 func getStock(ctx context.Context, q queryer, id int) (model.Stock, error) {
 	return scanStock(q.QueryRowContext(ctx, stockSelect+`WHERE s.id=$1`, id))
 }
-func (r *WMSRepository) Stock(ctx context.Context, f model.StockFilter) (model.StockList, error) {
+func (r *Repository) Stock(ctx context.Context, f model.StockFilter) (model.StockList, error) {
 	out := model.StockList{Stock: []model.Stock{}, Page: f.Page, Limit: f.Limit}
 	where := ` WHERE (s.quantity>0 OR $7>0) AND ($7=0 OR s.id=$7) AND ($8=0 OR l.owner_id=$8) AND ($1=0 OR w.id=$1) AND ($2=0 OR c.id=$2) AND ($3=0 OR i.id=$3) AND ($4='' OR s.condition=$4) AND (NOT $5 OR s.quantity>s.reserved) AND ($6='%%' OR i.name ILIKE $6 OR i.sku ILIKE $6 OR i.barcode ILIKE $6 OR l.number ILIKE $6 OR l.serial ILIKE $6 OR c.code ILIKE $6)`
 	args := []any{f.WarehouseID, f.CellID, f.ItemID, f.Condition, f.AvailableOnly, "%" + f.Query + "%", f.StockID, f.OwnerID}
@@ -418,7 +416,7 @@ func (r *WMSRepository) Stock(ctx context.Context, f model.StockFilter) (model.S
 	}
 	return out, rows.Err()
 }
-func (r *WMSRepository) StockHistory(ctx context.Context, id int) ([]map[string]any, error) {
+func (r *Repository) StockHistory(ctx context.Context, id int) ([]map[string]any, error) {
 	rows, e := r.db.QueryContext(ctx, `SELECT l.id,COALESCE(d.id,0),COALESCE(d.number,'Начальный остаток'),l.delta,l.balance,l.actor,l.created_at FROM wms_ledger l LEFT JOIN wms_documents d ON d.id=l.document_id WHERE l.stock_id=$1 ORDER BY l.id DESC LIMIT 200`, id)
 	if e != nil {
 		return nil, e
@@ -441,7 +439,7 @@ func lineField(n int, key, message string) error {
 }
 
 // Workers exposes only the public identity needed to assign warehouse work.
-func (r *WMSRepository) Workers(ctx context.Context) ([]map[string]string, error) {
+func (r *Repository) Workers(ctx context.Context) ([]map[string]string, error) {
 	rows, e := r.db.QueryContext(ctx, `SELECT username,name FROM users WHERE active AND role IN ('admin','manager') ORDER BY name,username`)
 	if e != nil {
 		return nil, e
@@ -459,7 +457,7 @@ func (r *WMSRepository) Workers(ctx context.Context) ([]map[string]string, error
 }
 
 // Sellers returns a bounded lookup result; an explicit id also resolves inactive historical entries.
-func (r *WMSRepository) Sellers(ctx context.Context, query string, id int) ([]model.Partner, error) {
+func (r *Repository) Sellers(ctx context.Context, query string, id int) ([]model.Partner, error) {
 	out := []model.Partner{}
 	if len([]rune(query)) > 120 {
 		return out, wmsField("seller_id", "Поиск — до 120 символов.")
@@ -480,19 +478,15 @@ func (r *WMSRepository) Sellers(ctx context.Context, query string, id int) ([]mo
 }
 
 // DeleteWarehouse removes only unused structure, preserving every stock/audit link.
-func (r *WMSRepository) DeleteWarehouse(ctx context.Context, id int, user string) error {
+func (r *Repository) DeleteWarehouse(ctx context.Context, id int, user string) error {
 	tx, err := r.begin(ctx, user)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	var legacy bool
 	var raw []byte
-	if err = tx.QueryRowContext(ctx, `SELECT legacy,to_jsonb(w) FROM wms_warehouses w WHERE id=$1 FOR UPDATE`, id).Scan(&legacy, &raw); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT to_jsonb(w) FROM wms_warehouses w WHERE id=$1 FOR UPDATE`, id).Scan(&raw); err != nil {
 		return err
-	}
-	if legacy {
-		return wmsFail("Системный склад удалить нельзя.")
 	}
 	var used bool
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM wms_documents WHERE from_warehouse_id=$1 OR to_warehouse_id=$1) OR EXISTS(SELECT 1 FROM wms_stock s JOIN wms_cells c ON c.id=s.cell_id JOIN wms_zones z ON z.id=c.zone_id WHERE z.warehouse_id=$1) OR EXISTS(SELECT 1 FROM wms_document_lines l JOIN wms_cells c ON c.id=l.to_cell_id JOIN wms_zones z ON z.id=c.zone_id WHERE z.warehouse_id=$1)`, id).Scan(&used)

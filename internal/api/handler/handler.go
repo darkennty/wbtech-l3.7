@@ -1,29 +1,25 @@
 package handler
 
 import (
-	"WBTech_L3.7/internal/service"
 	"github.com/gin-gonic/gin"
-	"github.com/wb-go/wbf/ginext"
-	"github.com/wb-go/wbf/zlog"
+
+	"wms_app/internal/service"
 )
 
 type Handler struct {
 	services     *service.Service
-	logger       zlog.Zerolog
-	CookieSecure bool
+	cookieSecure bool
 }
 
-func NewHandler(services *service.Service, logger zlog.Zerolog) *Handler {
-	return &Handler{
-		services: services,
-		logger:   logger,
-	}
+func respond(c *gin.Context, status int, result any) {
+	c.JSON(status, gin.H{"status": status, "result": result})
 }
 
-func (h *Handler) InitRoutes() *ginext.Engine {
-	r := ginext.New("")
+func NewRouter(services *service.Service, secure bool) *gin.Engine {
+	h := &Handler{services: services, cookieSecure: secure}
+	r := gin.New()
 	_ = r.SetTrustedProxies(nil)
-	r.Use(func(c *gin.Context) { c.Set("secure_cookie", h.CookieSecure); c.Next() }, sameOrigin)
+	r.Use(h.sameOrigin)
 
 	r.POST("/login", h.handleLogin)
 	r.POST("/auth/logout", h.handleLogout)
@@ -35,18 +31,13 @@ func (h *Handler) InitRoutes() *ginext.Engine {
 	r.GET("/product-categories", h.protected(h.handleProductCategories))
 
 	items := r.Group("/items")
-	{
-		items.GET("", h.protected(h.handleGetAll))
-		items.GET("/:id", h.protected(h.handleGetItem))
-		items.GET("/:id/images/:image", h.protected(h.handleImage))
-		items.GET("/logs", h.protected(h.handleGetLogs, "admin"))
-
-		items.POST("", h.protected(h.handleCreate, "admin", "manager"))
-
-		items.PUT("/:id", h.protected(h.handleUpdate, "admin", "manager"))
-
-		items.DELETE("/:id", h.protected(h.handleDelete, "admin"))
-	}
+	items.GET("", h.protected(h.handleGetAll))
+	items.GET("/:id", h.protected(h.handleGetItem))
+	items.GET("/:id/images/:image", h.protected(h.handleImage))
+	items.GET("/logs", h.protected(h.handleGetLogs, "admin"))
+	items.POST("", h.protected(h.handleCreate, "admin", "manager"))
+	items.PUT("/:id", h.protected(h.handleUpdate, "admin", "manager"))
+	items.DELETE("/:id", h.protected(h.handleDelete, "admin"))
 
 	wms := r.Group("/wms")
 	wms.GET("/workers", h.protected(h.wmsWorkers, "admin", "manager"))

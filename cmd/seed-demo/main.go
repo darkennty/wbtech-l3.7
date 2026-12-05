@@ -16,11 +16,10 @@ import (
 	"image/png"
 	"log"
 
-	"WBTech_L3.7/internal/config"
-	"WBTech_L3.7/internal/model"
-	"WBTech_L3.7/internal/repository"
-	"WBTech_L3.7/internal/service"
-	"github.com/wb-go/wbf/zlog"
+	"wms_app/internal/config"
+	"wms_app/internal/model"
+	"wms_app/internal/repository"
+	"wms_app/internal/service"
 )
 
 const actor = "Демо: наполнение"
@@ -139,6 +138,17 @@ func cover(n int, category string) string {
 }
 func ptr(v float64) *float64 { return &v }
 
+func temperatures(climate string) (*float64, *float64) {
+	switch climate {
+	case "chilled":
+		return ptr(2), ptr(4)
+	case "frozen":
+		return ptr(-22), ptr(-18)
+	default:
+		return nil, nil
+	}
+}
+
 var layoutOnly = flag.Bool("layout-only", false, "Expand demo warehouse cells without changing products or receipts")
 
 func main() {
@@ -149,13 +159,13 @@ func main() {
 }
 func run() error {
 	ctx := context.Background()
-	zlog.InitConsole()
-	db, e := repository.NewPostgresDB(ctx, config.Load().DatabaseDSN)
+
+	db, e := repository.Open(ctx, config.Load().DatabaseDSN)
 	if e != nil {
-		return fmt.Errorf("database unavailable (check environment)")
+		return fmt.Errorf("open database: %w", e)
 	}
-	defer db.Master.Close()
-	lock, e := db.Master.Conn(ctx)
+	defer db.Close()
+	lock, e := db.Conn(ctx)
 	if e != nil {
 		return e
 	}
@@ -164,12 +174,11 @@ func run() error {
 		return e
 	}
 	defer lock.ExecContext(ctx, `SELECT pg_advisory_unlock(71837002)`)
-	repo := repository.NewRepository(db, zlog.Logger)
-	svc := service.NewService(repo)
+	svc := service.New(repository.New(db))
 	setup := func(kind, code string, v any) (int, error) {
 		var id int
 		table := map[string]string{"warehouses": "wms_warehouses", "partners": "wms_partners"}[kind]
-		err := db.Master.QueryRowContext(ctx, `SELECT id FROM `+table+` WHERE code=$1`, code).Scan(&id)
+		err := db.QueryRowContext(ctx, `SELECT id FROM `+table+` WHERE code=$1`, code).Scan(&id)
 		if err == nil {
 			return id, nil
 		}
@@ -177,7 +186,7 @@ func run() error {
 			return 0, err
 		}
 		raw, _ := json.Marshal(v)
-		return svc.WMS.SaveConfiguration(ctx, kind, 0, raw, actor)
+		return svc.Store.SaveConfiguration(ctx, kind, 0, raw, actor)
 	}
 	supplier, e := setup("partners", prefix+"-SUP", model.Partner{Facility: model.Facility{Code: prefix + "-SUP", Name: "ООО «РегионСнаб Логистика»", Address: "", Active: true}, Kind: "supplier"})
 	if e != nil {
@@ -188,19 +197,21 @@ func run() error {
 		return err
 	}
 
-	for _, seller := range []model.Partner{
-		{Facility: model.Facility{Code: "DEMO-SELLER-01", Name: "ООО «Лист и Лён»", Address: "Иваново", Active: true}, Kind: "seller", Contact: ""},
-		{Facility: model.Facility{Code: "DEMO-SELLER-02", Name: "ИП Соколова Марина Андреевна", Address: "Казань", Active: true}, Kind: "seller", Contact: ""},
-		{Facility: model.Facility{Code: "DEMO-SELLER-03", Name: "ООО «Чистая Формула»", Address: "Нижний Новгород", Active: true}, Kind: "seller", Contact: ""},
-		{Facility: model.Facility{Code: "DEMO-SELLER-04", Name: "ООО «Кухня и Дом»", Address: "Самара", Active: true}, Kind: "seller", Contact: ""},
-		{Facility: model.Facility{Code: "DEMO-SELLER-05", Name: "ИП Лебедев Артём Сергеевич", Address: "Екатеринбург", Active: true}, Kind: "seller", Contact: ""},
-		{Facility: model.Facility{Code: "DEMO-SELLER-06", Name: "ООО «ТехноПричал»", Address: "Новосибирск", Active: true}, Kind: "seller", Contact: ""},
-		{Facility: model.Facility{Code: "DEMO-SELLER-07", Name: "ООО «Мягкая Линия»", Address: "Пермь", Active: true}, Kind: "seller", Contact: ""},
-		{Facility: model.Facility{Code: "DEMO-SELLER-08", Name: "ИП Орлова Полина Викторовна", Address: "Краснодар", Active: true}, Kind: "seller", Contact: ""},
-		{Facility: model.Facility{Code: "DEMO-SELLER-09", Name: "ООО «Зерно и Ягода»", Address: "Воронеж", Active: true}, Kind: "seller", Contact: ""},
-		{Facility: model.Facility{Code: "DEMO-SELLER-10", Name: "ООО «Северный Гардероб»", Address: "Санкт-Петербург", Active: true}, Kind: "seller", Contact: ""},
+	for n, seller := range []struct{ name, city string }{
+		{"ООО «Лист и Лён»", "Иваново"},
+		{"ИП Соколова Марина Андреевна", "Казань"},
+		{"ООО «Чистая Формула»", "Нижний Новгород"},
+		{"ООО «Кухня и Дом»", "Самара"},
+		{"ИП Лебедев Артём Сергеевич", "Екатеринбург"},
+		{"ООО «ТехноПричал»", "Новосибирск"},
+		{"ООО «Мягкая Линия»", "Пермь"},
+		{"ИП Орлова Полина Викторовна", "Краснодар"},
+		{"ООО «Зерно и Ягода»", "Воронеж"},
+		{"ООО «Северный Гардероб»", "Санкт-Петербург"},
 	} {
-		if _, err := setup("partners", seller.Code, seller); err != nil {
+		code := fmt.Sprintf("DEMO-SELLER-%02d", n+1)
+		partner := model.Partner{Kind: "seller", Facility: model.Facility{Code: code, Name: seller.name, Address: seller.city, Active: true}}
+		if _, err := setup("partners", code, partner); err != nil {
 			return err
 		}
 	}
@@ -210,23 +221,23 @@ func run() error {
 			return err
 		}
 	}
-	for _, pickup := range []model.Partner{
-		{Facility: model.Facility{Code: "DEMO-PVZ-1-1", Name: "ПВЗ Москва — Тверской", City: "Москва", Address: "Москва, Тверской район", Active: true}, Kind: "pickup"},
-		{Facility: model.Facility{Code: "DEMO-PVZ-1-2", Name: "ПВЗ Москва — Басманный", City: "Москва", Address: "Москва, Басманный район", Active: true}, Kind: "pickup"},
-		{Facility: model.Facility{Code: "DEMO-PVZ-1-3", Name: "ПВЗ Москва — Пресненский", City: "Москва", Address: "Москва, Пресненский район", Active: true}, Kind: "pickup"},
-		{Facility: model.Facility{Code: "DEMO-PVZ-2-1", Name: "ПВЗ Казань — Авиастроительный", City: "Казань", Address: "Казань, Авиастроительный район", Active: true}, Kind: "pickup"},
-		{Facility: model.Facility{Code: "DEMO-PVZ-2-2", Name: "ПВЗ Казань — Вахитовский", City: "Казань", Address: "Казань, Вахитовский район", Active: true}, Kind: "pickup"},
-		{Facility: model.Facility{Code: "DEMO-PVZ-2-3", Name: "ПВЗ Казань — Кировский", City: "Казань", Address: "Казань, Кировский район", Active: true}, Kind: "pickup"},
-		{Facility: model.Facility{Code: "DEMO-PVZ-2-4", Name: "ПВЗ Казань — Московский", City: "Казань", Address: "Казань, Московский район", Active: true}, Kind: "pickup"},
-		{Facility: model.Facility{Code: "DEMO-PVZ-2-5", Name: "ПВЗ Казань — Ново-Савиновский", City: "Казань", Address: "Казань, Ново-Савиновский район", Active: true}, Kind: "pickup"},
-		{Facility: model.Facility{Code: "DEMO-PVZ-2-6", Name: "ПВЗ Казань — Приволжский", City: "Казань", Address: "Казань, Приволжский район", Active: true}, Kind: "pickup"},
-		{Facility: model.Facility{Code: "DEMO-PVZ-2-7", Name: "ПВЗ Казань — Советский", City: "Казань", Address: "Казань, Советский район", Active: true}, Kind: "pickup"},
-		{Facility: model.Facility{Code: "DEMO-PVZ-3-1", Name: "ПВЗ Санкт-Петербург — Центральный", City: "Санкт-Петербург", Address: "Санкт-Петербург, Центральный район", Active: true}, Kind: "pickup"},
-		{Facility: model.Facility{Code: "DEMO-PVZ-3-2", Name: "ПВЗ Санкт-Петербург — Московский", City: "Санкт-Петербург", Address: "Санкт-Петербург, Московский район", Active: true}, Kind: "pickup"},
-		{Facility: model.Facility{Code: "DEMO-PVZ-3-3", Name: "ПВЗ Санкт-Петербург — Приморский", City: "Санкт-Петербург", Address: "Санкт-Петербург, Приморский район", Active: true}, Kind: "pickup"},
+	for cityIndex, city := range []struct {
+		name      string
+		districts []string
+	}{
+		{"Москва", []string{"Тверской", "Басманный", "Пресненский"}},
+		{"Казань", []string{"Авиастроительный", "Вахитовский", "Кировский", "Московский", "Ново-Савиновский", "Приволжский", "Советский"}},
+		{"Санкт-Петербург", []string{"Центральный", "Московский", "Приморский"}},
 	} {
-		if _, err := setup("partners", pickup.Code, pickup); err != nil {
-			return err
+		for n, district := range city.districts {
+			code := fmt.Sprintf("DEMO-PVZ-%d-%d", cityIndex+1, n+1)
+			pickup := model.Partner{Kind: "pickup", Facility: model.Facility{
+				Code: code, Name: "ПВЗ " + city.name + " — " + district,
+				City: city.name, Address: city.name + ", " + district + " район", Active: true,
+			}}
+			if _, err := setup("partners", code, pickup); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -235,10 +246,6 @@ func run() error {
 		cats                         []string
 	}
 	defs := []zoneDef{{"DRY", "Непродовольственные товары", "storage", "dry", []string{"clothing", "shoes", "electronics", "furniture", "cosmetics", "other"}}, {"FOOD", "Бакалея", "storage", "dry", []string{"food"}}, {"COLD", "Холодильная зона", "storage", "chilled", []string{"food"}}, {"FROZEN", "Морозильная зона", "storage", "frozen", []string{"food"}}, {"CHEM", "Бытовая химия", "storage", "chemicals", []string{"chemicals"}}, {"RECV", "Приёмка", "receiving", "dry", nil}, {"SHIP", "Отгрузка", "shipping", "dry", nil}, {"QC-DRY", "Карантин: сухое хранение", "quarantine", "dry", nil}, {"QC-COLD", "Карантин: холодильник", "quarantine", "chilled", nil}, {"QC-FROZEN", "Карантин: морозильник", "quarantine", "frozen", nil}, {"QC-CHEM", "Карантин: бытовая химия", "quarantine", "chemicals", nil}}
-	existingStructure, err := svc.WMS.Structure(ctx)
-	if err != nil {
-		return err
-	}
 	warehouses := []int{}
 	cells := map[string][]int{}
 	for n, name := range []string{"Москва — Центральный", "Казань — Региональный", "Санкт-Петербург — Северный"} {
@@ -250,74 +257,51 @@ func run() error {
 		warehouses = append(warehouses, wh)
 		for _, def := range defs {
 			var zid int
-			err = db.Master.QueryRowContext(ctx, `SELECT id FROM wms_zones WHERE warehouse_id=$1 AND code=$2`, wh, def.code).Scan(&zid)
+			err = db.QueryRowContext(ctx, `SELECT id FROM wms_zones WHERE warehouse_id=$1 AND code=$2`, wh, def.code).Scan(&zid)
 			if err == sql.ErrNoRows {
 				z := model.Zone{WarehouseID: wh, Code: def.code, Name: def.name, Purpose: def.purpose, Climate: def.climate, Categories: def.cats, Active: true}
-				if def.climate == "chilled" {
-					z.TemperatureMin = ptr(2)
-					z.TemperatureMax = ptr(4)
-				}
-				if def.climate == "frozen" {
-					z.TemperatureMin = ptr(-22)
-					z.TemperatureMax = ptr(-18)
-				}
+				z.TemperatureMin, z.TemperatureMax = temperatures(def.climate)
 				raw, _ := json.Marshal(z)
-				zid, err = svc.WMS.SaveConfiguration(ctx, "zones", 0, raw, actor)
+				zid, err = svc.Store.SaveConfiguration(ctx, "zones", 0, raw, actor)
 			}
 			if err != nil {
 				return err
 			}
-			if def.purpose == "receiving" || def.purpose == "shipping" {
-				for _, z := range existingStructure.Zones {
-					if z.ID == zid && (z.Name == "Приёмка сухих товаров" || z.Name == "Отгрузка сухих товаров") {
-						z.Name = def.name
-						raw, _ := json.Marshal(z)
-						if _, err = svc.WMS.SaveConfiguration(ctx, "zones", zid, raw, actor); err != nil {
-							return err
-						}
-					}
+			ensureCell := func(rack, tier, position int, climate string) (int, error) {
+				var id int
+				err := db.QueryRowContext(ctx, `SELECT id FROM wms_cells WHERE zone_id=$1 AND rack=$2 AND tier=$3 AND position=$4`, zid, rack, tier, position).Scan(&id)
+				if err != sql.ErrNoRows {
+					return id, err
 				}
+				cell := model.Cell{
+					ZoneID: zid, Code: fmt.Sprintf("%s-%02d-%02d-%02d", def.code, rack, tier, position),
+					Rack: rack, Tier: tier, Position: position, Climate: climate,
+					LengthMM: 1500, WidthMM: 1000, HeightMM: 1000, MaxWeightG: 30000, MaxUnits: 20,
+				}
+				cell.TemperatureMin, cell.TemperatureMax = temperatures(climate)
+				raw, err := json.Marshal(cell)
+				if err != nil {
+					return 0, err
+				}
+				return svc.Store.SaveConfiguration(ctx, "cells", 0, raw, actor)
+			}
+			if def.purpose == "receiving" || def.purpose == "shipping" {
 				for k, climate := range []string{"chilled", "frozen", "chemicals"} {
 					for tier := 1; tier <= 2; tier++ {
 						for pos := 1; pos <= 10; pos++ {
-							var cid int
-							err = db.Master.QueryRowContext(ctx, `SELECT id FROM wms_cells WHERE zone_id=$1 AND rack=$2 AND tier=$3 AND position=$4`, zid, 10+k, tier, pos).Scan(&cid)
-							if err == nil {
-								continue
-							}
-							if err != sql.ErrNoRows {
-								return err
-							}
-							cell := model.Cell{ZoneID: zid, Code: fmt.Sprintf("%s-%02d-%02d-%02d", def.code, 10+k, tier, pos), Rack: 10 + k, Tier: tier, Position: pos, LengthMM: 1500, WidthMM: 1000, HeightMM: 1000, MaxWeightG: 30000, MaxUnits: 20, Climate: climate}
-							if climate == "chilled" {
-								cell.TemperatureMin = ptr(2)
-								cell.TemperatureMax = ptr(4)
-							}
-							if climate == "frozen" {
-								cell.TemperatureMin = ptr(-22)
-								cell.TemperatureMax = ptr(-18)
-							}
-							raw, _ := json.Marshal(cell)
-							if _, err = svc.WMS.SaveConfiguration(ctx, "cells", 0, raw, actor); err != nil {
+							if _, err := ensureCell(10+k, tier, pos, climate); err != nil {
 								return err
 							}
 						}
 					}
 				}
 			}
+			key := fmt.Sprintf("%d/%s", wh, def.code)
 			for _, address := range demoLayout(def.code, n) {
-				cc := fmt.Sprintf("%s-%02d-%02d-%02d", def.code, address[0], address[1], address[2])
-				var cid int
-				err = db.Master.QueryRowContext(ctx, `SELECT id FROM wms_cells WHERE zone_id=$1 AND rack=$2 AND tier=$3 AND position=$4`, zid, address[0], address[1], address[2]).Scan(&cid)
-				if err == sql.ErrNoRows {
-					c := model.Cell{ZoneID: zid, Code: cc, Rack: address[0], Tier: address[1], Position: address[2], LengthMM: 1500, WidthMM: 1000, HeightMM: 1000, MaxWeightG: 30000, MaxUnits: 20}
-					raw, _ := json.Marshal(c)
-					cid, err = svc.WMS.SaveConfiguration(ctx, "cells", 0, raw, actor)
-				}
+				cid, err := ensureCell(address[0], address[1], address[2], "")
 				if err != nil {
 					return err
 				}
-				key := fmt.Sprintf("%d/%s", wh, def.code)
 				cells[key] = append(cells[key], cid)
 			}
 		}
@@ -330,7 +314,7 @@ func run() error {
 	for n, ex := range examples() {
 		vendor := fmt.Sprintf("%s-P%03d", prefix, n+1)
 		var id int
-		e = db.Master.QueryRowContext(ctx, `SELECT id FROM items WHERE details->>'vendor_code'=$1`, vendor).Scan(&id)
+		e = db.QueryRowContext(ctx, `SELECT id FROM items WHERE details->>'vendor_code'=$1`, vendor).Scan(&id)
 		if e == sql.ErrNoRows {
 			d := model.ProductDetails{Brand: "Без бренда", Manufacturer: "", Country: "Россия", VendorCode: vendor, GroupCode: prefix + "-" + ex.category, Unit: "piece", PackageLengthMM: ex.l, PackageWidthMM: ex.w, PackageHeightMM: ex.h, GrossWeightG: ex.grams + 100, UnitsPerBox: 6, StorageZone: ex.climate, Stackable: true, StorageNotes: ""}
 			if ex.category == "food" {
@@ -366,7 +350,7 @@ func run() error {
 		if e != nil {
 			return fmt.Errorf("product %d: %w", n+1, e)
 		}
-		i, err := svc.GetItem(ctx, id)
+		i, err := svc.Store.GetByID(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -376,7 +360,7 @@ func run() error {
 		for _, zone := range []string{"DRY", "FOOD", "COLD", "FROZEN", "CHEM"} {
 			ref := fmt.Sprintf("%s-RECEIPT-%d-%s", prefix, wi+1, zone)
 			var docID int
-			e = db.Master.QueryRowContext(ctx, `SELECT id FROM wms_documents WHERE reference=$1 AND created_by=$2 ORDER BY id LIMIT 1`, ref, actor).Scan(&docID)
+			e = db.QueryRowContext(ctx, `SELECT id FROM wms_documents WHERE reference=$1 AND created_by=$2 ORDER BY id LIMIT 1`, ref, actor).Scan(&docID)
 			if e == sql.ErrNoRows {
 				d := model.WMSDocument{Kind: "receipt", OwnerID: seller, ToWarehouseID: wh, PartnerID: supplier, Reference: ref, Reason: "Начальное поступление"}
 				for n, i := range products {
@@ -421,7 +405,7 @@ func run() error {
 						d.Lines = append(d.Lines, model.WMSLine{ItemID: i.ID, Quantity: qty, ToCellID: cs[n%len(cs)], Condition: "good", LotNumber: lot, Serial: serial, ManufacturedOn: made, ExpiresOn: expiry})
 					}
 				}
-				saved, err := svc.WMS.SaveDocument(ctx, d, actor)
+				saved, err := svc.Store.SaveDocument(ctx, d, actor)
 				if err != nil {
 					return err
 				}
@@ -429,19 +413,18 @@ func run() error {
 			} else if e != nil {
 				return e
 			}
-			d, err := svc.WMS.Document(ctx, docID)
+			d, err := svc.Store.Document(ctx, docID)
 			if err != nil {
 				return err
 			}
 			if d.Status == "draft" {
-				_, err = svc.WMS.Act(ctx, docID, "post", model.WMSAction{Version: d.Version, RequestKey: ref + "-post"}, actor, "admin")
+				_, err = svc.Store.Act(ctx, docID, "post", model.WMSAction{Version: d.Version, RequestKey: ref + "-post"}, actor, "admin")
 				if err != nil {
 					return fmt.Errorf("receipt %s: %w", ref, err)
 				}
 			}
 		}
 	}
-	fmt.Println("Demo dataset ready: 3 warehouses, 33 zones, expanded multi-tier cells, 50 products, 15 receipts, 1 supplier and 2 pickup points.")
-	fmt.Println("Existing sample records are reused; completed receipts are never posted again.")
+	fmt.Printf("Demo dataset ready: %d warehouses, %d products.\n", len(warehouses), len(products))
 	return nil
 }

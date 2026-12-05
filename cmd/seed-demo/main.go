@@ -21,9 +21,6 @@ import (
 	"WBTech_L3.7/internal/repository"
 	"WBTech_L3.7/internal/service"
 	"github.com/wb-go/wbf/zlog"
-	"golang.org/x/image/font"
-	"golang.org/x/image/font/basicfont"
-	"golang.org/x/image/math/fixed"
 )
 
 const actor = "Демо: наполнение"
@@ -98,7 +95,7 @@ func examples() []example {
 	}
 }
 
-// A neutral illustration, deliberately labelled DEMO; it is not a product photo.
+// A neutral category illustration generated from simple shapes.
 func cover(n int, category string) string {
 	img := image.NewRGBA(image.Rect(0, 0, 480, 360))
 	draw.Draw(img, img.Bounds(), image.NewUniform(color.RGBA{244, 247, 242, 255}), image.Point{}, draw.Src)
@@ -134,10 +131,6 @@ func cover(n int, category string) string {
 		rect(150, 95, 180, 180, paint)
 		rect(225, 95, 30, 180, color.RGBA{221, 230, 198, 255})
 	}
-	d := font.Drawer{Dst: img, Src: image.NewUniform(color.RGBA{32, 61, 57, 255}), Face: basicfont.Face7x13, Dot: fixed.P(25, 30)}
-	d.DrawString(fmt.Sprintf("DEMO %02d / %s", n, category))
-	d.Dot = fixed.P(25, 335)
-	d.DrawString("Sample illustration - not a product photograph")
 	var b bytes.Buffer
 	if e := png.Encode(&b, img); e != nil {
 		panic(e)
@@ -186,21 +179,57 @@ func run() error {
 		raw, _ := json.Marshal(v)
 		return svc.WMS.SaveConfiguration(ctx, kind, 0, raw, actor)
 	}
-	supplier, e := setup("partners", prefix+"-SUP", model.Partner{Facility: model.Facility{Code: prefix + "-SUP", Name: "Универсальное снабжение", Address: "", Active: true}, Kind: "supplier"})
+	supplier, e := setup("partners", prefix+"-SUP", model.Partner{Facility: model.Facility{Code: prefix + "-SUP", Name: "ООО «РегионСнаб Логистика»", Address: "", Active: true}, Kind: "supplier"})
 	if e != nil {
 		return e
 	}
-	for n, name := range []string{"Текстиль и обувь", "Продукты и напитки", "Бытовая химия и косметика", "Техника и товары для дома"} {
+	seller, err := setup("partners", prefix+"-SELL", model.Partner{Facility: model.Facility{Code: prefix + "-SELL", Name: "ООО «Региональная торговая компания»", Active: true}, Kind: "seller"})
+	if err != nil {
+		return err
+	}
+
+	for _, seller := range []model.Partner{
+		{Facility: model.Facility{Code: "DEMO-SELLER-01", Name: "ООО «Лист и Лён»", Address: "Иваново", Active: true}, Kind: "seller", Contact: ""},
+		{Facility: model.Facility{Code: "DEMO-SELLER-02", Name: "ИП Соколова Марина Андреевна", Address: "Казань", Active: true}, Kind: "seller", Contact: ""},
+		{Facility: model.Facility{Code: "DEMO-SELLER-03", Name: "ООО «Чистая Формула»", Address: "Нижний Новгород", Active: true}, Kind: "seller", Contact: ""},
+		{Facility: model.Facility{Code: "DEMO-SELLER-04", Name: "ООО «Кухня и Дом»", Address: "Самара", Active: true}, Kind: "seller", Contact: ""},
+		{Facility: model.Facility{Code: "DEMO-SELLER-05", Name: "ИП Лебедев Артём Сергеевич", Address: "Екатеринбург", Active: true}, Kind: "seller", Contact: ""},
+		{Facility: model.Facility{Code: "DEMO-SELLER-06", Name: "ООО «ТехноПричал»", Address: "Новосибирск", Active: true}, Kind: "seller", Contact: ""},
+		{Facility: model.Facility{Code: "DEMO-SELLER-07", Name: "ООО «Мягкая Линия»", Address: "Пермь", Active: true}, Kind: "seller", Contact: ""},
+		{Facility: model.Facility{Code: "DEMO-SELLER-08", Name: "ИП Орлова Полина Викторовна", Address: "Краснодар", Active: true}, Kind: "seller", Contact: ""},
+		{Facility: model.Facility{Code: "DEMO-SELLER-09", Name: "ООО «Зерно и Ягода»", Address: "Воронеж", Active: true}, Kind: "seller", Contact: ""},
+		{Facility: model.Facility{Code: "DEMO-SELLER-10", Name: "ООО «Северный Гардероб»", Address: "Санкт-Петербург", Active: true}, Kind: "seller", Contact: ""},
+	} {
+		if _, err := setup("partners", seller.Code, seller); err != nil {
+			return err
+		}
+	}
+
+	for n, name := range []string{"ООО «ТекстильОпт Поставка»", "ООО «ПродРесурс Опт»", "ООО «ЧистоСнаб»", "ООО «ДомТех Комплект»"} {
 		if _, err := setup("partners", fmt.Sprintf("%s-SUP-%d", prefix, n+2), model.Partner{Facility: model.Facility{Code: fmt.Sprintf("%s-SUP-%d", prefix, n+2), Name: name, Active: true}, Kind: "supplier"}); err != nil {
 			return err
 		}
 	}
-	for n, name := range []string{"ПВЗ Центр", "ПВЗ Север"} {
-		code := fmt.Sprintf("%s-PVZ-%d", prefix, n+1)
-		if _, e = setup("partners", code, model.Partner{Facility: model.Facility{Code: code, Name: name, Address: "Учебный адрес ПВЗ", Active: true}, Kind: "pickup"}); e != nil {
-			return e
+	for _, pickup := range []model.Partner{
+		{Facility: model.Facility{Code: "DEMO-PVZ-1-1", Name: "ПВЗ Москва — Тверской", City: "Москва", Address: "Москва, Тверской район", Active: true}, Kind: "pickup"},
+		{Facility: model.Facility{Code: "DEMO-PVZ-1-2", Name: "ПВЗ Москва — Басманный", City: "Москва", Address: "Москва, Басманный район", Active: true}, Kind: "pickup"},
+		{Facility: model.Facility{Code: "DEMO-PVZ-1-3", Name: "ПВЗ Москва — Пресненский", City: "Москва", Address: "Москва, Пресненский район", Active: true}, Kind: "pickup"},
+		{Facility: model.Facility{Code: "DEMO-PVZ-2-1", Name: "ПВЗ Казань — Авиастроительный", City: "Казань", Address: "Казань, Авиастроительный район", Active: true}, Kind: "pickup"},
+		{Facility: model.Facility{Code: "DEMO-PVZ-2-2", Name: "ПВЗ Казань — Вахитовский", City: "Казань", Address: "Казань, Вахитовский район", Active: true}, Kind: "pickup"},
+		{Facility: model.Facility{Code: "DEMO-PVZ-2-3", Name: "ПВЗ Казань — Кировский", City: "Казань", Address: "Казань, Кировский район", Active: true}, Kind: "pickup"},
+		{Facility: model.Facility{Code: "DEMO-PVZ-2-4", Name: "ПВЗ Казань — Московский", City: "Казань", Address: "Казань, Московский район", Active: true}, Kind: "pickup"},
+		{Facility: model.Facility{Code: "DEMO-PVZ-2-5", Name: "ПВЗ Казань — Ново-Савиновский", City: "Казань", Address: "Казань, Ново-Савиновский район", Active: true}, Kind: "pickup"},
+		{Facility: model.Facility{Code: "DEMO-PVZ-2-6", Name: "ПВЗ Казань — Приволжский", City: "Казань", Address: "Казань, Приволжский район", Active: true}, Kind: "pickup"},
+		{Facility: model.Facility{Code: "DEMO-PVZ-2-7", Name: "ПВЗ Казань — Советский", City: "Казань", Address: "Казань, Советский район", Active: true}, Kind: "pickup"},
+		{Facility: model.Facility{Code: "DEMO-PVZ-3-1", Name: "ПВЗ Санкт-Петербург — Центральный", City: "Санкт-Петербург", Address: "Санкт-Петербург, Центральный район", Active: true}, Kind: "pickup"},
+		{Facility: model.Facility{Code: "DEMO-PVZ-3-2", Name: "ПВЗ Санкт-Петербург — Московский", City: "Санкт-Петербург", Address: "Санкт-Петербург, Московский район", Active: true}, Kind: "pickup"},
+		{Facility: model.Facility{Code: "DEMO-PVZ-3-3", Name: "ПВЗ Санкт-Петербург — Приморский", City: "Санкт-Петербург", Address: "Санкт-Петербург, Приморский район", Active: true}, Kind: "pickup"},
+	} {
+		if _, err := setup("partners", pickup.Code, pickup); err != nil {
+			return err
 		}
 	}
+
 	type zoneDef struct {
 		code, name, purpose, climate string
 		cats                         []string
@@ -214,7 +243,7 @@ func run() error {
 	cells := map[string][]int{}
 	for n, name := range []string{"Москва — Центральный", "Казань — Региональный", "Санкт-Петербург — Северный"} {
 		code := fmt.Sprintf("%s-WH-%d", prefix, n+1)
-		wh, err := setup("warehouses", code, model.Facility{Code: code, Name: name, Address: "", Active: true})
+		wh, err := setup("warehouses", code, model.Facility{Code: code, Name: name, City: []string{"Москва", "Казань", "Санкт-Петербург"}[n], Address: "", Active: true})
 		if err != nil {
 			return err
 		}
@@ -259,7 +288,7 @@ func run() error {
 							if err != sql.ErrNoRows {
 								return err
 							}
-							cell := model.Cell{ZoneID: zid, Code: fmt.Sprintf("%s-%02d-%02d-%02d", def.code, 10+k, tier, pos), Rack: 10 + k, Tier: tier, Position: pos, LengthMM: 1500, WidthMM: 1000, HeightMM: 1000, MaxWeightG: 500000, MaxUnits: 200, Climate: climate}
+							cell := model.Cell{ZoneID: zid, Code: fmt.Sprintf("%s-%02d-%02d-%02d", def.code, 10+k, tier, pos), Rack: 10 + k, Tier: tier, Position: pos, LengthMM: 1500, WidthMM: 1000, HeightMM: 1000, MaxWeightG: 30000, MaxUnits: 20, Climate: climate}
 							if climate == "chilled" {
 								cell.TemperatureMin = ptr(2)
 								cell.TemperatureMax = ptr(4)
@@ -281,7 +310,7 @@ func run() error {
 				var cid int
 				err = db.Master.QueryRowContext(ctx, `SELECT id FROM wms_cells WHERE zone_id=$1 AND rack=$2 AND tier=$3 AND position=$4`, zid, address[0], address[1], address[2]).Scan(&cid)
 				if err == sql.ErrNoRows {
-					c := model.Cell{ZoneID: zid, Code: cc, Rack: address[0], Tier: address[1], Position: address[2], LengthMM: 1500, WidthMM: 1000, HeightMM: 1000, MaxWeightG: 500000, MaxUnits: 200}
+					c := model.Cell{ZoneID: zid, Code: cc, Rack: address[0], Tier: address[1], Position: address[2], LengthMM: 1500, WidthMM: 1000, HeightMM: 1000, MaxWeightG: 30000, MaxUnits: 20}
 					raw, _ := json.Marshal(c)
 					cid, err = svc.WMS.SaveConfiguration(ctx, "cells", 0, raw, actor)
 				}
@@ -349,7 +378,7 @@ func run() error {
 			var docID int
 			e = db.Master.QueryRowContext(ctx, `SELECT id FROM wms_documents WHERE reference=$1 AND created_by=$2 ORDER BY id LIMIT 1`, ref, actor).Scan(&docID)
 			if e == sql.ErrNoRows {
-				d := model.WMSDocument{Kind: "receipt", ToWarehouseID: wh, PartnerID: supplier, Reference: ref, Reason: "Начальное поступление"}
+				d := model.WMSDocument{Kind: "receipt", OwnerID: seller, ToWarehouseID: wh, PartnerID: supplier, Reference: ref, Reason: "Начальное поступление"}
 				for n, i := range products {
 					target := "DRY"
 					switch i.Details.StorageZone {

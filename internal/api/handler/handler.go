@@ -50,6 +50,7 @@ func (h *Handler) InitRoutes() *ginext.Engine {
 
 	wms := r.Group("/wms")
 	wms.GET("/workers", h.protected(h.wmsWorkers, "admin", "manager"))
+	wms.GET("/sellers", h.protected(h.wmsSellers))
 	wms.GET("/structure", h.protected(h.wmsStructure))
 	wms.GET("/summary", h.protected(h.wmsSummary))
 	wms.GET("/stock", h.protected(h.wmsStock))
@@ -59,6 +60,7 @@ func (h *Handler) InitRoutes() *ginext.Engine {
 	wms.POST("/documents", h.protected(h.wmsSaveDocument, "admin", "manager"))
 	wms.PUT("/documents/:id", h.protected(h.wmsSaveDocument, "admin", "manager"))
 	wms.POST("/documents/:id/:action", h.protected(h.wmsAction, "admin", "manager"))
+	wms.DELETE("/warehouses/:id", h.protected(h.wmsDeleteWarehouse, "admin"))
 	wms.POST("/configuration/:entity", h.protected(h.wmsConfiguration, "admin"))
 	wms.PUT("/configuration/:entity/:id", h.protected(h.wmsConfiguration, "admin"))
 

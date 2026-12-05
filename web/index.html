@@ -1,85 +1,1439 @@
 <!doctype html>
 <html lang="ru">
-<head>
- <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
- <meta name="theme-color" content="#173c38"><title>Склад · WMS</title>
- <link rel="stylesheet" href="/static/styles.css?v=login-layout-29"><script src="/static/app.js?v=login-layout-29" defer></script><script src="/static/products.js?v=login-layout-29" defer></script>
- <link rel="stylesheet" href="/static/wms.css?v=single-stock-select-30"><script src="/static/wms.js?v=single-stock-select-30" defer></script>
- <link rel="stylesheet" href="/static/warehouse-map.css?v=single-stock-select-30"><script src="/static/warehouse-map.js?v=single-stock-select-30" defer></script>
-</head>
-<body>
- <a class="skip" href="#main">К содержимому</a>
- <div id="loading" class="loading" role="status">Проверяем сеанс…</div>
- <section id="login-screen" class="login-layout" hidden>
-  <aside class="intro">
-   <div class="brand"><span class="brand-mark" aria-hidden="true">▥</span> Склад<span class="brand-caption">Управление товарами</span></div>
-   <div class="intro-copy"><h1>Управление складом</h1>
-    <div class="warehouse-art" aria-hidden="true"><div>01 <i></i><i></i><i></i></div><div>02 <i></i><i></i><i></i></div><div>03 <i></i><i></i><i></i></div></div>
-   </div>
-
-  </aside>
-  <main class="login-main"><form id="login-form" class="login-form" novalidate>
-   <h2>Вход</h2>
-   <div class="field"><label for="login-username">Логин</label><input id="login-username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="50" aria-describedby="login-username-error"><small id="login-username-error" class="field-error"></small></div>
-   <div class="field"><label for="login-password">Пароль</label><div class="password-wrap"><input id="login-password" name="password" type="password" autocomplete="current-password" required aria-describedby="login-password-error"><button type="button" class="reveal" data-reveal="login-password" aria-label="Показать пароль" aria-pressed="false">Показать</button></div><small id="login-password-error" class="field-error"></small></div>
-   <p class="form-error" role="alert"></p><button class="primary full" type="submit">Войти</button>
-   <div class="help"><p>Нет доступа? Обратитесь к администратору.</p></div>
-  </form></main>
- </section>
- <div id="app" class="app-layout" hidden>
-  <aside class="sidebar"><button type="button" class="brand" id="home-brand" aria-label="На главную"><span class="brand-mark" aria-hidden="true">▥</span> Склад</button><span class="nav-caption">Рабочее пространство</span>
-   <nav aria-label="Основная навигация"><button data-page="home" id="home-nav">Главная</button><button data-page="inventory">Товары</button><button data-page="wms" id="wms-nav">Складские операции</button><button data-page="access" id="access-nav">Сотрудники и доступ</button><button data-page="logs" id="logs-nav">Журнал изменений</button><button data-page="password">Мой пароль</button></nav>
-  </aside>
-  <div class="workspace"><header class="topbar"><span>Система управления складом</span><div class="account"><span><strong id="account-name"></strong><small id="account-role"></small></span><button id="logout" class="secondary">Выйти</button></div></header>
-   <main id="main" tabindex="-1"><button id="navigation-back" type="button" class="secondary navigation-back" hidden>← Назад</button>
-    <div id="notice" class="notice" role="status" hidden></div>
-    <section id="home-page" hidden><div class="page-heading"><h1>Главная</h1></div><div class="home-links"><button class="panel" data-page="inventory"><strong>Товары</strong><span>Каталог и карточки</span></button><button class="panel" data-page="wms"><strong>Складские операции</strong><span>Карта, остатки и документы</span></button><button class="panel" data-page="logs" id="home-logs"><strong>Журнал изменений</strong><span>История товаров</span></button><button class="panel" data-page="access" id="home-access"><strong>Сотрудники и доступ</strong><span>Учётные записи и роли</span></button></div></section><section id="access-page" hidden>
-     <div class="page-heading"><div><h1>Сотрудники и доступ</h1></div><button id="add-user" class="primary">+ Добавить сотрудника</button></div>
-     <div class="role-cards"><article><span class="role-icon">А</span><h3>Администратор</h3><p>Выдаёт доступ, настраивает склады и проводит все операции, включая списания и инвентаризацию.</p></article><article><span class="role-icon">К</span><h3>Кладовщик</h3><p>Работает с товарами, приёмкой, перемещением, отгрузками и контролем качества.</p></article><article><span class="role-icon">Н</span><h3>Наблюдатель</h3><p>Просматривает товары, карту складов, остатки и документы. Не изменяет данные.</p></article></div>
-     <div class="panel"><div class="toolbar"><div><h2>Команда <span id="user-count" class="count"></span></h2><span class="muted small">Права действуют для всей системы.</span></div><div class="filters"><label class="search-label" for="user-search">Поиск сотрудника<input id="user-search" type="search" placeholder="Имя или логин"></label><label for="user-status">Доступ<select id="user-status"><option value="all">Все сотрудники</option><option value="active">Активные</option><option value="blocked">Заблокированные</option></select></label></div></div>
-      <div id="users-error" class="inline-error" role="alert" hidden></div><div class="table-scroll"><table><caption class="sr-only">Учётные записи сотрудников</caption><thead><tr><th>Сотрудник</th><th>Роль</th><th>Состояние</th><th>Создан</th><th><span class="sr-only">Действия</span></th></tr></thead><tbody id="users-body"></tbody></table></div>
-     </div><p class="footnote">Изменение роли, блокировка и сброс пароля завершают все сеансы сотрудника. Блокировку можно отменить.</p>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#173c38" />
+    <title>Склад · WMS</title>
+    <link rel="stylesheet" href="/static/styles.css?v=warehouse-actions-57" />
+    <script src="/static/app.js?v=warehouse-actions-57" defer></script>
+    <script src="/static/products.js?v=warehouse-actions-57" defer></script>
+    <link rel="stylesheet" href="/static/wms.css?v=warehouse-actions-57" />
+    <script src="/static/wms.js?v=warehouse-actions-57" defer></script>
+    <link rel="stylesheet" href="/static/warehouse-map.css?v=warehouse-actions-57" />
+    <script src="/static/warehouse-map.js?v=warehouse-actions-57" defer></script>
+    <script src="/static/wms-rules.js?v=warehouse-actions-57" defer></script>
+    <script src="/static/search-select.js?v=warehouse-actions-57" defer></script>
+    <script src="/static/form-readiness.js?v=warehouse-actions-57" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">К содержимому</a>
+    <div id="loading" class="loading" role="status">Проверяем сеанс…</div>
+    <section id="login-screen" class="login-layout" hidden>
+      <aside class="intro">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">▥</span> Склад<span
+            class="brand-caption"
+            >Управление товарами</span
+          >
+        </div>
+        <div class="intro-copy">
+          <h1>Управление складом</h1>
+          <div class="warehouse-art" aria-hidden="true">
+            <div>01 <i></i><i></i><i></i></div>
+            <div>02 <i></i><i></i><i></i></div>
+            <div>03 <i></i><i></i><i></i></div>
+          </div>
+        </div>
+      </aside>
+      <main class="login-main">
+        <form id="login-form" class="login-form" novalidate>
+          <h2>Вход</h2>
+          <div class="field">
+            <label for="login-username">Логин</label
+            ><input
+              id="login-username"
+              name="username"
+              autocomplete="username"
+              autocapitalize="none"
+              spellcheck="false"
+              required
+              maxlength="50"
+              aria-describedby="login-username-error"
+            /><small id="login-username-error" class="field-error"></small>
+          </div>
+          <div class="field">
+            <label for="login-password">Пароль</label>
+            <div class="password-wrap">
+              <input
+                id="login-password"
+                name="password"
+                type="password"
+                autocomplete="current-password"
+                required
+                aria-describedby="login-password-error"
+              /><button
+                type="button"
+                class="reveal"
+                data-reveal="login-password"
+                aria-label="Показать пароль"
+                aria-pressed="false"
+              >
+                Показать
+              </button>
+            </div>
+            <small id="login-password-error" class="field-error"></small>
+          </div>
+          <p class="form-error" role="alert"></p>
+          <button class="primary full" type="submit">Войти</button>
+          <div class="help">
+            <p>Нет доступа? Обратитесь к администратору.</p>
+          </div>
+        </form>
+      </main>
     </section>
-<section id="wms-page" hidden>
- <div class="page-heading"><div><h1>Складские операции</h1></div><button class="primary" id="wms-create-document">+ Создать операцию</button></div>
- <div id="wms-summary" class="wms-metrics" aria-live="polite"></div>
- <div class="wms-workbar"><nav class="wms-tabs" aria-label="Разделы складского учёта"><button data-wms-tab="map" aria-current="page">Склады и карта</button><button data-wms-tab="stock">Остатки</button><button data-wms-tab="documents">Документы</button><button data-wms-tab="partners">Поставщики и ПВЗ</button></nav><label for="wms-warehouse-filter">Склад<select id="wms-warehouse-filter"></select></label><button id="wms-refresh" class="secondary">Обновить</button></div>
- <div id="wms-error" class="inline-error" role="alert" hidden></div><div id="wms-content" aria-live="polite"></div>
-</section>
+    <div id="app" class="app-layout" hidden>
+      <aside class="sidebar">
+        <button
+          type="button"
+          class="brand"
+          id="home-brand"
+          aria-label="На главную"
+        >
+          <span class="brand-mark" aria-hidden="true">▥</span> Склад</button
+        ><span class="nav-caption">Рабочее пространство</span>
+        <nav aria-label="Основная навигация">
+          <button data-page="home" id="home-nav">Главная</button
+          ><button data-page="inventory">Товары</button
+          ><button data-page="wms" id="wms-nav">Складские операции</button
+          ><button data-page="access" id="access-nav">
+            Сотрудники и доступ</button
+          ><button data-page="password">Мой пароль</button>
+        </nav>
+      </aside>
+      <div class="workspace">
+        <header class="topbar">
+          <span>Система управления складом</span>
+          <div class="account">
+            <span
+              ><strong id="account-name"></strong
+              ><small id="account-role"></small></span
+            ><button id="logout" class="secondary">Выйти</button>
+          </div>
+        </header>
+        <main id="main" tabindex="-1">
+          <button
+            id="navigation-back"
+            type="button"
+            class="secondary navigation-back"
+            hidden
+          >
+            ← Назад
+          </button>
+          <div id="notice" class="notice" role="status" hidden></div>
+          <section id="home-page" hidden>
+            <div class="page-heading"><h1>Главная</h1></div>
+            <div class="home-links">
+              <button class="panel" data-page="inventory">
+                <strong>Товары</strong><span>Каталог и карточки</span></button
+              ><button class="panel" data-page="wms">
+                <strong>Складские операции</strong
+                ><span>Карта, остатки и задачи</span></button
+              ><button class="panel" data-page="logs" id="home-logs">
+                <strong>Журнал изменений</strong
+                ><span>История товаров</span></button
+              ><button class="panel" data-page="access" id="home-access">
+                <strong>Сотрудники и доступ</strong
+                ><span>Учётные записи и роли</span>
+              </button>
+            </div>
+          </section>
+          <section id="access-page" hidden>
+            <div class="page-heading">
+              <div><h1>Сотрудники и доступ</h1></div>
+              <button id="add-user" class="primary">
+                + Добавить сотрудника
+              </button>
+            </div>
+            <details class="role-help">
+              <summary>Что доступно каждой роли</summary>
+              <div class="role-cards">
+                <article>
+                  <span class="role-icon">А</span>
+                  <h3>Администратор</h3>
+                  <p>
+                    Выдаёт доступ, настраивает склады и проводит все операции,
+                    включая списания и инвентаризацию.
+                  </p>
+                </article>
+                <article>
+                  <span class="role-icon">К</span>
+                  <h3>Кладовщик</h3>
+                  <p>
+                    Работает с товарами, приёмкой, перемещением, отгрузками и
+                    контролем качества.
+                  </p>
+                </article>
+                <article>
+                  <span class="role-icon">Н</span>
+                  <h3>Наблюдатель</h3>
+                  <p>
+                    Просматривает товары, карту складов, остатки и операции. Не
+                    изменяет данные.
+                  </p>
+                </article>
+              </div>
+            </details>
+            <div class="panel">
+              <div class="toolbar">
+                <div>
+                  <h2>Команда <span id="user-count" class="count"></span></h2>
+                  <span class="muted small"
+                    >Права действуют для всей системы.</span
+                  >
+                </div>
+                <div class="filters">
+                  <label class="search-label" for="user-search"
+                    >Поиск сотрудника<input
+                      id="user-search"
+                      type="search"
+                      placeholder="Имя или логин" /></label
+                  ><label for="user-status"
+                    >Доступ<select id="user-status">
+                      <option value="all">Все сотрудники</option>
+                      <option value="active">Активные</option>
+                      <option value="blocked">Заблокированные</option>
+                    </select></label
+                  >
+                </div>
+              </div>
+              <div
+                id="users-error"
+                class="inline-error"
+                role="alert"
+                hidden
+              ></div>
+              <div class="table-scroll">
+                <table>
+                  <caption class="sr-only">
+                    Учётные записи сотрудников
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th>Сотрудник</th>
+                      <th>Роль</th>
+                      <th>Состояние</th>
+                      <th>Создан</th>
+                      <th><span class="sr-only">Действия</span></th>
+                    </tr>
+                  </thead>
+                  <tbody id="users-body"></tbody>
+                </table>
+              </div>
+            </div>
+            <p class="footnote">
+              Изменение роли, блокировка и сброс пароля завершают все сеансы
+              сотрудника. Блокировку можно отменить.
+            </p>
+          </section>
+          <section id="wms-page" hidden>
+            <div class="page-heading">
+              <div><h1>Складские операции</h1></div>
+              <button class="primary" id="wms-create-document">
+                + Создать операцию
+              </button>
+            </div>
+            <details class="wms-overview">
+              <summary>Сводка по всем складам</summary>
+              <div
+                id="wms-summary"
+                class="wms-metrics"
+                aria-live="polite"
+              ></div>
+            </details>
+            <div class="wms-workbar">
+              <nav class="wms-tabs" aria-label="Разделы складского учёта">
+                <button data-wms-tab="map" aria-current="page">
+                  Склады и карта</button
+                ><button data-wms-tab="stock">Остатки</button
+                ><button data-wms-tab="tasks">Задачи перемещения</button
+                ><button data-wms-tab="documents">Журнал операций</button
+                ><button data-wms-tab="partners">Контрагенты и продавцы</button>
+              </nav>
+              <label for="wms-warehouse-filter"
+                >Склад<select id="wms-warehouse-filter"></select></label
+              ><button id="wms-refresh" class="secondary" title="Повторно загрузить данные склада с сервера">Обновить данные</button>
+            </div>
+            <div id="wms-error" class="inline-error" role="alert" hidden></div>
+            <div id="wms-content" aria-live="polite"></div>
+          </section>
 
-    <section id="password-page" hidden><div class="page-heading"><div><h1 id="password-title">Смена пароля</h1><p id="password-description" class="muted">После смены пароля потребуется войти снова на всех устройствах.</p></div></div>
-     <form id="password-form" class="panel form-panel" novalidate>
-      <div class="field"><label for="current-password">Текущий пароль</label><input id="current-password" name="current_password" type="password" autocomplete="current-password" aria-describedby="current-password-error"><small class="field-error" id="current-password-error"></small></div>
-      <div class="field"><label for="new-password">Новый пароль</label><div class="password-wrap"><input id="new-password" name="new_password" type="password" autocomplete="new-password" aria-describedby="new-password-hint new-password-error"><button type="button" class="reveal" data-reveal="new-password" aria-label="Показать пароль" aria-pressed="false">Показать</button></div><small id="new-password-hint" class="muted">От 12 символов. Можно использовать длинную запоминающуюся фразу.</small><small class="field-error" id="new-password-error"></small></div>
-      <div class="field"><label for="confirm-password">Повторите новый пароль</label><input id="confirm-password" name="confirm_password" type="password" autocomplete="new-password" aria-describedby="confirm-password-error"><small class="field-error" id="confirm-password-error"></small></div>
-      <p class="form-error" role="alert"></p><button type="submit" class="primary">Сохранить пароль</button>
-     </form>
-    </section>
-    <section id="inventory-page" hidden><div class="page-heading"><div><h1>Товары</h1><p class="muted" id="inventory-description" hidden>Текущие остатки и стоимость товаров.</p></div><button id="add-item" class="primary">+ Добавить товар</button></div><div class="panel catalog-panel"><form id="catalog-filters" class="catalog-filters"><label for="catalog-query">Поиск<input id="catalog-query" type="search" placeholder="Название, артикул, штрихкод или модель" maxlength="120"></label><label for="catalog-category">Категория<select id="catalog-category"><option value="">Все категории</option></select></label><label for="catalog-status">Статус<select id="catalog-status"><option value="">Все статусы</option><option value="draft">Черновики</option><option value="active">Активные</option><option value="archived">Архив</option></select></label><label for="catalog-sort">Сортировка<select id="catalog-sort"><option value="updated">Сначала обновлённые</option><option value="name">По названию</option><option value="price_asc">Цена по возрастанию</option><option value="price_desc">Цена по убыванию</option></select></label><button type="submit" class="primary">Найти</button><button type="reset" class="secondary">Сбросить</button></form><div class="catalog-count" id="catalog-count" role="status"></div><div id="items-error" class="inline-error" role="alert" hidden></div><div id="items-body" class="product-grid"></div><div class="catalog-pagination"><button id="catalog-prev" class="secondary">Назад</button><span id="catalog-page"></span><button id="catalog-next" class="secondary">Далее</button></div></div></section><section id="logs-page" hidden><div class="page-heading"><h1>Журнал изменений</h1></div><section id="logs-section" class="panel"><div class="toolbar"><h2>Журнал изменений товаров</h2><button id="reload-logs" class="secondary">Обновить</button></div><form id="log-filters" class="log-filters"><label for="log-from">С даты<input id="log-from" type="date"></label><label for="log-to">По дату<input id="log-to" type="date"></label><label for="log-user">Логин сотрудника<input id="log-user" type="search"></label><label for="log-item-id">Номер товара<input id="log-item-id" type="number" min="1" step="1"></label><button class="secondary" type="submit">Найти</button><button class="secondary" type="reset">Сбросить</button></form><div id="logs-content" class="table-scroll"></div></section></section>
-   </main>
-  </div>
- </div>
- <dialog id="user-dialog" aria-labelledby="user-dialog-title"><form id="user-form" novalidate><div class="dialog-heading"><div><span class="eyebrow">Управление доступом</span><h2 id="user-dialog-title">Новый сотрудник</h2></div><button type="button" class="icon-button" data-close="user-dialog" aria-label="Закрыть">×</button></div><p id="user-dialog-description" class="muted"></p>
-  <div class="field"><label for="user-name">Имя сотрудника</label><input id="user-name" name="name" maxlength="100" autocomplete="name" aria-describedby="user-name-error"><small class="field-error" id="user-name-error"></small></div>
-  <div class="field"><label for="user-username">Логин</label><input id="user-username" name="username" maxlength="50" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="user-username-hint user-username-error"><small id="user-username-hint" class="muted">3–50 символов: латинские буквы, цифры, точка, дефис, подчёркивание.</small><small class="field-error" id="user-username-error"></small></div>
-  <div class="field"><label for="user-role">Роль</label><select id="user-role" name="role" aria-describedby="role-description user-role-error"><option value="viewer">Наблюдатель</option><option value="manager">Кладовщик</option><option value="admin">Администратор</option></select><small id="role-description" class="muted"></small><small class="field-error" id="user-role-error"></small></div>
-  <div class="field" id="user-active-field"><label for="user-active">Состояние доступа</label><select id="user-active" name="active" aria-describedby="user-active-error"><option value="true">Активен — вход разрешён</option><option value="false">Заблокирован — вход запрещён</option></select><small class="field-error" id="user-active-error"></small></div>
-  <div class="field" id="user-password-field"><label id="user-password-label" for="user-password">Временный пароль</label><div class="password-wrap"><input id="user-password" name="password" type="password" autocomplete="new-password" aria-describedby="user-password-hint user-password-error"><button type="button" class="reveal" data-reveal="user-password" aria-label="Показать пароль" aria-pressed="false">Показать</button></div><small id="user-password-hint" class="muted"></small><small class="field-error" id="user-password-error"></small></div>
-  <p class="form-error" role="alert"></p><div class="discard" hidden>Изменения ещё не сохранены.<button type="button" class="secondary discard-confirm">Закрыть без сохранения</button><button type="button" class="secondary discard-cancel">Продолжить</button></div><div class="dialog-actions"><button type="button" class="secondary" data-close="user-dialog">Отмена</button><button type="submit" class="primary" id="user-submit">Создать учётную запись</button></div>
- </form></dialog>
- <dialog id="user-credentials-dialog" class="user-credentials-dialog" aria-labelledby="user-credentials-title"><div class="credentials-heading"><h2 id="user-credentials-title">Учётная запись создана</h2><button type="button" class="icon-button" data-close="user-credentials-dialog" aria-label="Закрыть">×</button></div><p class="muted">Данные для <strong id="created-user-name"></strong>. Пароль показан только сейчас.</p><dl class="credentials-list"><div><dt>Логин</dt><dd id="created-user-username"></dd><button type="button" class="secondary" id="copy-user-username">Копировать логин</button></div><div><dt>Временный пароль</dt><dd id="created-user-password"></dd><button type="button" class="secondary" id="copy-user-password">Копировать пароль</button></div></dl><p id="user-credentials-status" class="credentials-status" role="status" aria-live="polite"></p><div class="dialog-actions"><button type="button" class="primary" data-close="user-credentials-dialog">Готово</button></div></dialog>
- <dialog id="item-dialog" class="product-editor" aria-labelledby="item-title"><form id="item-form" novalidate>
-<div class="editor-header"><div><span class="eyebrow">Номенклатура склада</span><h2 id="item-title">Новый товар</h2><p id="product-sku" class="muted small">Артикул будет присвоен при сохранении</p></div><button type="button" class="icon-button" data-close="item-dialog" aria-label="Закрыть редактор">×</button></div>
-<div class="editor-layout"><nav class="editor-nav" aria-label="Разделы карточки"><button type="button" data-editor-section="section-identity">Основное</button><button type="button" data-editor-section="section-media">Фотографии</button><button type="button" data-editor-section="section-attributes">Характеристики категории</button><button type="button" data-editor-section="section-logistics">Габариты и упаковка</button><button type="button" data-editor-section="section-storage">Хранение и прослеживаемость</button><button type="button" data-editor-section="section-commercial">Учёт и готовность</button></nav><div class="editor-sections"><section class="editor-section" id="section-identity"><h3>Основное</h3><p class="muted small">Одна карточка — один вариант товара с собственным артикулом.</p><div class="field-grid"><div class="field "><label for="product-name">Название товара *</label><input id="product-name" name="name" aria-describedby="product-name-hint product-name-error" type="text" maxlength="255"><small class="muted" id="product-name-hint"></small><small class="field-error" id="product-name-error"></small></div><div class="field "><label for="product-category">Категория</label><select id="product-category" name="category" aria-describedby="product-category-hint product-category-error"><option value="other">Прочие товары</option></select><small class="muted" id="product-category-hint"></small><small class="field-error" id="product-category-error"></small></div><div class="field "><label for="product-brand">Бренд</label><input id="product-brand" name="brand" aria-describedby="product-brand-hint product-brand-error" type="text" maxlength="120"><small class="muted" id="product-brand-hint">Для товара без бренда укажите «Без бренда».</small><small class="field-error" id="product-brand-error"></small></div><div class="field "><label for="product-manufacturer">Производитель</label><input id="product-manufacturer" name="manufacturer" aria-describedby="product-manufacturer-hint product-manufacturer-error" type="text" maxlength="120"><small class="muted" id="product-manufacturer-hint"></small><small class="field-error" id="product-manufacturer-error"></small></div><div class="field "><label for="product-country">Страна производства</label><input id="product-country" name="country" aria-describedby="product-country-hint product-country-error" type="text" maxlength="120"><small class="muted" id="product-country-hint"></small><small class="field-error" id="product-country-error"></small></div><div class="field "><label for="product-vendor_code">Артикул производителя</label><input id="product-vendor_code" name="vendor_code" aria-describedby="product-vendor_code-hint product-vendor_code-error" type="text" maxlength="120"><small class="muted" id="product-vendor_code-hint"></small><small class="field-error" id="product-vendor_code-error"></small></div><div class="field "><label for="product-group_code">Код модели / группы</label><input id="product-group_code" name="group_code" aria-describedby="product-group_code-hint product-group_code-error" type="text" maxlength="120"><small class="muted" id="product-group_code-hint">Объединяет варианты размера, цвета или фасовки.</small><small class="field-error" id="product-group_code-error"></small></div><div class="field "><label for="product-barcode">Штрихкод GTIN / EAN / UPC</label><input id="product-barcode" name="barcode" aria-describedby="product-barcode-hint product-barcode-error" type="text" maxlength="14" inputmode="numeric"><small class="muted" id="product-barcode-hint">Из маркировки производителя. Не заменяет внутренний артикул.</small><small class="field-error" id="product-barcode-error"></small></div><div class="field "><label for="product-description">Описание</label><textarea id="product-description" name="description" aria-describedby="product-description-hint product-description-error" rows="4" maxlength="5000"></textarea><small class="muted" id="product-description-hint">Назначение, особенности и комплектация — до 5000 символов.</small><small class="field-error" id="product-description-error"></small></div></div></section><section class="editor-section" id="section-media"><h3>Фотографии</h3><p class="muted small">До 6 фото JPEG, PNG или WebP. Каждое до 5 МБ, всего до 20 МБ. Первое фото — главное.</p><div class="field-grid"><div class="media-upload"><label for="product-files">Добавить фотографии</label><input id="product-files" type="file" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="product-images-error"><input id="product-images" name="images" type="hidden"><small id="product-images-error" class="field-error"></small><div id="product-gallery-editor" class="gallery-editor"></div><p class="muted small">Кнопка «Главное» меняет обложку. Удалённые фото исчезнут только после сохранения карточки.</p></div></div></section><section class="editor-section" id="section-attributes"><h3>Характеристики категории</h3><p class="muted small">Набор полей определяется выбранной категорией. Поля со звёздочкой нужны для активации.</p><div class="field-grid"><div id="product-attributes" class="field-grid"></div></div></section><section class="editor-section" id="section-logistics"><h3>Габариты и упаковка</h3><p class="muted small">Размеры изделия и его потребительской упаковки. Для размещения на складе используются габариты упаковки.</p><div class="field-grid"><div class="field "><label for="product-length_mm">Длина изделия, мм</label><input id="product-length_mm" name="length_mm" aria-describedby="product-length_mm-hint product-length_mm-error" type="number" min="0" step="1"><small class="muted" id="product-length_mm-hint"></small><small class="field-error" id="product-length_mm-error"></small></div><div class="field "><label for="product-width_mm">Ширина изделия, мм</label><input id="product-width_mm" name="width_mm" aria-describedby="product-width_mm-hint product-width_mm-error" type="number" min="0" step="1"><small class="muted" id="product-width_mm-hint"></small><small class="field-error" id="product-width_mm-error"></small></div><div class="field "><label for="product-height_mm">Высота изделия, мм</label><input id="product-height_mm" name="height_mm" aria-describedby="product-height_mm-hint product-height_mm-error" type="number" min="0" step="1"><small class="muted" id="product-height_mm-hint"></small><small class="field-error" id="product-height_mm-error"></small></div><div class="field "><label for="product-weight_g">Вес нетто, г</label><input id="product-weight_g" name="weight_g" aria-describedby="product-weight_g-hint product-weight_g-error" type="number" min="0" step="1"><small class="muted" id="product-weight_g-hint"></small><small class="field-error" id="product-weight_g-error"></small></div><div class="field "><label for="product-package_length_mm">Длина упаковки, мм</label><input id="product-package_length_mm" name="package_length_mm" aria-describedby="product-package_length_mm-hint product-package_length_mm-error" type="number" min="0" step="1"><small class="muted" id="product-package_length_mm-hint"></small><small class="field-error" id="product-package_length_mm-error"></small></div><div class="field "><label for="product-package_width_mm">Ширина упаковки, мм</label><input id="product-package_width_mm" name="package_width_mm" aria-describedby="product-package_width_mm-hint product-package_width_mm-error" type="number" min="0" step="1"><small class="muted" id="product-package_width_mm-hint"></small><small class="field-error" id="product-package_width_mm-error"></small></div><div class="field "><label for="product-package_height_mm">Высота упаковки, мм</label><input id="product-package_height_mm" name="package_height_mm" aria-describedby="product-package_height_mm-hint product-package_height_mm-error" type="number" min="0" step="1"><small class="muted" id="product-package_height_mm-hint"></small><small class="field-error" id="product-package_height_mm-error"></small></div><div class="field "><label for="product-gross_weight_g">Вес брутто, г</label><input id="product-gross_weight_g" name="gross_weight_g" aria-describedby="product-gross_weight_g-hint product-gross_weight_g-error" type="number" min="0" step="1"><small class="muted" id="product-gross_weight_g-hint"></small><small class="field-error" id="product-gross_weight_g-error"></small></div><div class="field "><label for="product-units_per_box">Единиц в транспортном коробе</label><input id="product-units_per_box" name="units_per_box" aria-describedby="product-units_per_box-hint product-units_per_box-error" type="number" min="0" step="1"><small class="muted" id="product-units_per_box-hint"></small><small class="field-error" id="product-units_per_box-error"></small></div><div class="field "><label for="product-unit">Единица учёта</label><select id="product-unit" name="unit" aria-describedby="product-unit-hint product-unit-error"><option value="piece">Штука</option><option value="pack">Упаковка</option><option value="set">Комплект</option></select><small class="muted" id="product-unit-hint"></small><small class="field-error" id="product-unit-error"></small></div><div class="field check-field"><label for="product-fragile">Хрупкий товар</label><input id="product-fragile" name="fragile" aria-describedby="product-fragile-hint product-fragile-error" type="checkbox"><small class="muted" id="product-fragile-hint"></small><small class="field-error" id="product-fragile-error"></small></div><div class="field check-field"><label for="product-stackable">Разрешено штабелирование</label><input id="product-stackable" name="stackable" aria-describedby="product-stackable-hint product-stackable-error" type="checkbox"><small class="muted" id="product-stackable-hint"></small><small class="field-error" id="product-stackable-error"></small></div></div></section><section class="editor-section" id="section-storage"><h3>Хранение и прослеживаемость</h3><p class="muted small">Условия хранения и настройки учёта товара. Для продуктов питания укажите срок годности и включите учёт партий.</p><div class="field-grid"><div class="field "><label for="product-storage_zone">Зона хранения</label><select id="product-storage_zone" name="storage_zone" aria-describedby="product-storage_zone-hint product-storage_zone-error"><option value="dry">Сухой склад</option><option value="chilled">Холодильная зона</option><option value="frozen">Морозильная зона</option><option value="chemicals">Отдельная зона бытовой химии</option></select><small class="muted" id="product-storage_zone-hint"></small><small class="field-error" id="product-storage_zone-error"></small></div><div class="field "><label for="product-temperature_min">Минимальная температура, °C</label><input id="product-temperature_min" name="temperature_min" aria-describedby="product-temperature_min-hint product-temperature_min-error" type="number" min="0" step="1"><small class="muted" id="product-temperature_min-hint"></small><small class="field-error" id="product-temperature_min-error"></small></div><div class="field "><label for="product-temperature_max">Максимальная температура, °C</label><input id="product-temperature_max" name="temperature_max" aria-describedby="product-temperature_max-hint product-temperature_max-error" type="number" min="0" step="1"><small class="muted" id="product-temperature_max-hint"></small><small class="field-error" id="product-temperature_max-error"></small></div><div class="field "><label for="product-shelf_life_days">Срок годности, дней</label><input id="product-shelf_life_days" name="shelf_life_days" aria-describedby="product-shelf_life_days-hint product-shelf_life_days-error" type="number" min="0" step="1"><small class="muted" id="product-shelf_life_days-hint">0 — не ограничен или пока не указан.</small><small class="field-error" id="product-shelf_life_days-error"></small></div><div class="field check-field"><label for="product-batch_tracking">Учитывать партии</label><input id="product-batch_tracking" name="batch_tracking" aria-describedby="product-batch_tracking-hint product-batch_tracking-error" type="checkbox"><small class="muted" id="product-batch_tracking-hint"></small><small class="field-error" id="product-batch_tracking-error"></small></div><div class="field check-field"><label for="product-serial_tracking">Учитывать серийные номера</label><input id="product-serial_tracking" name="serial_tracking" aria-describedby="product-serial_tracking-hint product-serial_tracking-error" type="checkbox"><small class="muted" id="product-serial_tracking-hint"></small><small class="field-error" id="product-serial_tracking-error"></small></div><div class="field check-field"><label for="product-hazardous">Требует особого обращения</label><input id="product-hazardous" name="hazardous" aria-describedby="product-hazardous-hint product-hazardous-error" type="checkbox"><small class="muted" id="product-hazardous-hint"></small><small class="field-error" id="product-hazardous-error"></small></div><div class="field "><label for="product-storage_notes">Дополнительные условия</label><textarea id="product-storage_notes" name="storage_notes" aria-describedby="product-storage_notes-hint product-storage_notes-error" rows="4" maxlength="1000"></textarea><small class="muted" id="product-storage_notes-hint">Например: беречь от солнечного света, хранить вертикально.</small><small class="field-error" id="product-storage_notes-error"></small></div></div></section><section class="editor-section" id="section-commercial"><h3>Учёт и готовность</h3><p class="muted small">Черновик можно сохранить с неполными данными. Активная карточка должна содержать фото, описание, бренд, цену, габариты упаковки и обязательные характеристики.</p><div class="field-grid"><div class="field "><label for="product-price">Учётная цена, ₽</label><input id="product-price" name="price" aria-describedby="product-price-hint product-price-error" type="number" min="0" step="1"><small class="muted" id="product-price-hint"></small><small class="field-error" id="product-price-error"></small></div><div class="field "><label id="product-quantity-label" for="product-quantity">Начальный остаток</label><input id="product-quantity" name="quantity" aria-describedby="product-quantity-hint product-quantity-error" type="number" min="0" step="1"><small class="muted" id="product-quantity-hint">При редактировании остаток доступен только для просмотра.</small><small class="field-error" id="product-quantity-error"></small></div><div class="field "><label for="product-status">Статус карточки</label><select id="product-status" name="status" aria-describedby="product-status-hint product-status-error"><option value="draft">Черновик</option><option value="active">Активна</option><option value="archived">Архив</option></select><small class="muted" id="product-status-hint">Архивирование доступно при нулевом остатке. Карточку можно восстановить из архива.</small><small class="field-error" id="product-status-error"></small></div></div></section></div></div>
-<div class="editor-footer"><p class="form-error" role="alert"></p><div class="discard" hidden>Есть несохранённые изменения.<button type="button" class="secondary discard-confirm">Закрыть без сохранения</button><button type="button" class="secondary discard-cancel">Продолжить редактирование</button></div><div class="dialog-actions"><span class="muted small">* Название обязательно даже для черновика</span><button type="button" class="secondary" data-close="item-dialog">Отмена</button><button type="submit" class="primary">Сохранить карточку</button></div></div>
-</form></dialog>
-<dialog id="product-detail" class="product-detail" aria-labelledby="detail-window-title"><div class="dialog-heading"><h2 id="detail-window-title">Карточка товара</h2><button type="button" class="icon-button" data-close="product-detail" aria-label="Закрыть карточку">×</button></div><div id="product-detail-content"></div><div class="dialog-actions"><button type="button" class="secondary" id="product-history">История изменений</button><button type="button" class="secondary" id="product-stock">Где хранится</button><button type="button" class="secondary" id="product-variants">Все товары категории</button><button type="button" class="secondary" id="product-copy">Создать похожий</button><button type="button" class="primary" id="product-edit">Редактировать</button><button type="button" class="secondary" data-close="product-detail">Закрыть</button></div></dialog>
+          <section id="password-page" hidden>
+            <div class="page-heading">
+              <div>
+                <h1 id="password-title">Смена пароля</h1>
+                <p id="password-description" class="muted">
+                  После смены пароля потребуется войти снова на всех
+                  устройствах.
+                </p>
+              </div>
+            </div>
+            <form id="password-form" class="panel form-panel" novalidate>
+              <div class="field">
+                <label for="current-password">Текущий пароль</label
+                ><input
+                  id="current-password"
+                  name="current_password"
+                  type="password"
+                  autocomplete="current-password"
+                  aria-describedby="current-password-error"
+                /><small
+                  class="field-error"
+                  id="current-password-error"
+                ></small>
+              </div>
+              <div class="field">
+                <label for="new-password">Новый пароль</label>
+                <div class="password-wrap">
+                  <input
+                    id="new-password"
+                    name="new_password"
+                    type="password"
+                    autocomplete="new-password"
+                    aria-describedby="new-password-hint new-password-error"
+                  /><button
+                    type="button"
+                    class="reveal"
+                    data-reveal="new-password"
+                    aria-label="Показать пароль"
+                    aria-pressed="false"
+                  >
+                    Показать
+                  </button>
+                </div>
+                <small id="new-password-hint" class="muted"
+                  >От 12 символов. Можно использовать длинную запоминающуюся
+                  фразу.</small
+                ><small class="field-error" id="new-password-error"></small>
+              </div>
+              <div class="field">
+                <label for="confirm-password">Повторите новый пароль</label
+                ><input
+                  id="confirm-password"
+                  name="confirm_password"
+                  type="password"
+                  autocomplete="new-password"
+                  aria-describedby="confirm-password-error"
+                /><small
+                  class="field-error"
+                  id="confirm-password-error"
+                ></small>
+              </div>
+              <p class="form-error" role="alert"></p>
+              <button type="submit" class="primary">Сохранить пароль</button>
+            </form>
+          </section>
+          <section id="inventory-page" hidden>
+            <div class="page-heading">
+              <div>
+                <h1>Товары</h1>
+                <p class="muted" id="inventory-description" hidden>
+                  Текущие остатки и стоимость товаров.
+                </p>
+              </div>
+              <button id="add-item" class="primary">+ Добавить товар</button>
+            </div>
+            <nav class="inventory-tabs" aria-label="Разделы товаров">
+              <button type="button" class="secondary" data-page="inventory">Каталог товаров</button>
+              <button type="button" class="secondary" data-page="logs" id="logs-nav">Журнал изменений</button>
+            </nav>
+            <div id="inventory-catalog" class="panel catalog-panel">
+              <form id="catalog-filters" class="catalog-filters">
+                <label for="catalog-query"
+                  >Поиск<input
+                    id="catalog-query"
+                    type="search"
+                    placeholder="Название, артикул, штрихкод или модель"
+                    maxlength="120" /></label
+                ><label for="catalog-category"
+                  >Категория<select id="catalog-category">
+                    <option value="">Все категории</option>
+                  </select></label
+                ><label for="catalog-status"
+                  >Статус<select id="catalog-status">
+                    <option value="">Все статусы</option>
+                    <option value="draft">Черновики</option>
+                    <option value="active">Активные</option>
+                    <option value="archived">Архив</option>
+                  </select></label
+                ><label for="catalog-sort"
+                  >Сортировка<select id="catalog-sort">
+                    <option value="updated">Сначала обновлённые</option>
+                    <option value="name">По названию</option>
+                    <option value="price_asc">Цена по возрастанию</option>
+                    <option value="price_desc">Цена по убыванию</option>
+                  </select></label
+                ><button type="submit" class="primary">Найти</button
+                ><button type="reset" class="secondary">Сбросить</button>
+              </form>
+              <div class="catalog-count" id="catalog-count" role="status"></div>
+              <div
+                id="items-error"
+                class="inline-error"
+                role="alert"
+                hidden
+              ></div>
+              <div id="items-body" class="product-grid"></div>
+              <div class="catalog-pagination">
+                <button id="catalog-prev" class="secondary">Назад</button
+                ><span id="catalog-page"></span
+                ><button id="catalog-next" class="secondary">Далее</button>
+              </div>
+            </div>
+          <section id="logs-page" hidden>
+            <section id="logs-section" class="panel">
+              <div class="toolbar">
+                <h2>Журнал изменений товаров</h2>
+                <button id="reload-logs" class="secondary">Обновить</button>
+              </div>
+              <form id="log-filters" class="log-filters">
+                <label for="log-from"
+                  >С даты<input id="log-from" type="date" /></label
+                ><label for="log-to"
+                  >По дату<input id="log-to" type="date" /></label
+                ><label for="log-user"
+                  >Логин сотрудника<input id="log-user" type="search" /></label
+                ><label for="log-item-id"
+                  >Номер товара<input
+                    id="log-item-id"
+                    type="number"
+                    min="1"
+                    step="1" /></label
+                ><button class="secondary" type="submit">Найти</button
+                ><button class="secondary" type="reset">Сбросить</button>
+              </form>
+              <div id="logs-content" class="table-scroll"></div>
+            </section>
+          </section>
+          </section>
+        </main>
+      </div>
+    </div>
+    <dialog id="user-dialog" aria-labelledby="user-dialog-title">
+      <form id="user-form" novalidate>
+        <div class="dialog-heading">
+          <div>
+            <span class="eyebrow">Управление доступом</span>
+            <h2 id="user-dialog-title">Новый сотрудник</h2>
+          </div>
+          <button
+            type="button"
+            class="icon-button"
+            data-close="user-dialog"
+            aria-label="Закрыть"
+          >
+            ×
+          </button>
+        </div>
+        <p id="user-dialog-description" class="muted"></p>
+        <div class="field">
+          <label for="user-name">Имя сотрудника</label
+          ><input
+            id="user-name"
+            name="name"
+            maxlength="100"
+            autocomplete="name"
+            aria-describedby="user-name-error"
+          /><small class="field-error" id="user-name-error"></small>
+        </div>
+        <div class="field">
+          <label for="user-username">Логин</label
+          ><input
+            id="user-username"
+            name="username"
+            maxlength="50"
+            autocomplete="off"
+            spellcheck="false"
+            autocapitalize="none"
+            aria-describedby="user-username-hint user-username-error"
+          /><small id="user-username-hint" class="muted"
+            >3–50 символов: латинские буквы, цифры, точка, дефис,
+            подчёркивание.</small
+          ><small class="field-error" id="user-username-error"></small>
+        </div>
+        <div class="field">
+          <label for="user-role">Роль</label
+          ><select
+            id="user-role"
+            name="role"
+            aria-describedby="role-description user-role-error"
+          >
+            <option value="viewer">Наблюдатель</option>
+            <option value="manager">Кладовщик</option>
+            <option value="admin">Администратор</option></select
+          ><small id="role-description" class="muted"></small
+          ><small class="field-error" id="user-role-error"></small>
+        </div>
+        <div class="field" id="user-active-field">
+          <label for="user-active">Состояние доступа</label
+          ><select
+            id="user-active"
+            name="active"
+            aria-describedby="user-active-error"
+          >
+            <option value="true">Активен — вход разрешён</option>
+            <option value="false">Заблокирован — вход запрещён</option></select
+          ><small class="field-error" id="user-active-error"></small>
+        </div>
+        <div class="field" id="user-password-field">
+          <label id="user-password-label" for="user-password"
+            >Временный пароль</label
+          >
+          <div class="password-wrap">
+            <input
+              id="user-password"
+              name="password"
+              type="password"
+              autocomplete="new-password"
+              aria-describedby="user-password-hint user-password-error"
+            /><button
+              type="button"
+              class="reveal"
+              data-reveal="user-password"
+              aria-label="Показать пароль"
+              aria-pressed="false"
+            >
+              Показать
+            </button>
+          </div>
+          <small id="user-password-hint" class="muted"></small
+          ><small class="field-error" id="user-password-error"></small>
+        </div>
+        <p class="form-error" role="alert"></p>
 
-<dialog id="wms-config-dialog" class="wms-config-dialog" aria-labelledby="wms-config-title"><form id="wms-config-form" novalidate><div class="dialog-heading"><h2 id="wms-config-title">Настройка</h2><button type="button" class="icon-button" data-close="wms-config-dialog" aria-label="Закрыть">×</button></div><p class="muted small" id="wms-config-hint"></p><div id="wms-config-fields" class="field-grid"></div><p class="form-error" role="alert"></p><div class="discard" hidden>Есть несохранённые изменения.<button type="button" class="secondary discard-confirm">Закрыть без сохранения</button><button type="button" class="secondary discard-cancel">Продолжить редактирование</button></div><div class="dialog-actions"><button type="button" class="secondary" data-close="wms-config-dialog">Отмена</button><button class="primary" type="submit">Сохранить</button></div></form></dialog>
-<dialog id="wms-document-dialog" class="wms-document-dialog" aria-labelledby="wms-document-title"><form id="wms-document-form" novalidate><div class="editor-header"><div><span class="eyebrow">Документ движения</span><h2 id="wms-document-title">Новая операция</h2><p class="muted small">Черновик не меняет остатки. Проведение доступно после проверки документа.</p></div><button type="button" class="icon-button" data-close="wms-document-dialog" aria-label="Закрыть редактор">×</button></div><div class="wms-document-body"><div id="wms-document-fields" class="field-grid"></div><div id="wms-kind-help" class="help"></div><section class="wms-line-search"><label for="wms-lookup">Добавить строку: поиск товара, артикула, штрихкода или партии</label><div><input id="wms-lookup" type="search" placeholder="Введите запрос"><button type="button" id="wms-lookup-button" class="secondary">Найти</button><button type="button" id="wms-source-map" class="secondary">Ячейка на карте</button></div><p id="wms-lookup-hint" class="muted small"></p><div id="wms-lookup-results"></div></section><input type="hidden" id="wms-lines" name="lines"><small id="wms-lines-error" class="field-error"></small><div id="wms-document-lines"></div></div><div class="editor-footer"><p class="form-error" role="alert"></p><div class="discard" hidden>Есть несохранённые изменения.<button type="button" class="secondary discard-confirm">Закрыть без сохранения</button><button type="button" class="secondary discard-cancel">Продолжить редактирование</button></div><div class="dialog-actions"><span class="muted small" id="wms-line-count"></span><button type="button" class="secondary" data-close="wms-document-dialog">Отмена</button><button type="submit" class="primary">Сохранить черновик</button></div></div></form></dialog>
-<dialog id="wms-document-view" class="wms-document-dialog" aria-labelledby="wms-view-title"><div class="editor-header"><div><span class="eyebrow">Документ склада</span><h2 id="wms-view-title"></h2></div><button class="icon-button" data-close="wms-document-view" aria-label="Закрыть документ">×</button></div><div id="wms-view-content" class="wms-document-body"></div><div class="editor-footer"><p id="wms-view-error" role="alert" class="form-error"></p><div id="wms-view-actions" class="dialog-actions"></div></div></dialog>
-<dialog id="wms-action-dialog" class="wms-action-dialog" aria-labelledby="wms-action-title"><form id="wms-action-form" novalidate><div class="dialog-heading"><h2 id="wms-action-title"></h2><button type="button" class="icon-button" data-close="wms-action-dialog" aria-label="Закрыть">×</button></div><div id="wms-action-content"></div><p class="form-error" role="alert"></p><div class="discard" hidden>Есть несохранённые изменения.<button type="button" class="secondary discard-confirm">Закрыть без сохранения</button><button type="button" class="secondary discard-cancel">Продолжить редактирование</button></div><div class="dialog-actions"><button type="button" class="secondary" data-close="wms-action-dialog">Отмена</button><button type="submit" class="primary" id="wms-action-confirm">Подтвердить</button></div></form></dialog>
-<dialog id="wms-cell-dialog" class="wms-document-dialog" aria-labelledby="wms-cell-title"><div class="dialog-heading"><h2 id="wms-cell-title">Выбор ячейки</h2><button class="icon-button" data-close="wms-cell-dialog" aria-label="Закрыть карту">×</button></div><p class="muted small" id="wms-cell-hint"></p><div id="wms-cell-content"></div></dialog>
-<dialog id="wms-history-dialog" class="wms-action-dialog" aria-labelledby="wms-history-title"><div class="dialog-heading"><h2 id="wms-history-title">Движения остатка</h2><button class="icon-button" data-close="wms-history-dialog" aria-label="Закрыть журнал">×</button></div><div id="wms-history-content"></div></dialog>
+        <div class="dialog-actions">
+          <button type="button" class="secondary" data-close="user-dialog">
+            Отмена</button
+          ><button type="submit" class="primary" id="user-submit">
+            Создать учётную запись
+          </button>
+        </div>
+      </form>
+    </dialog>
+    <dialog
+      id="user-credentials-dialog"
+      class="user-credentials-dialog"
+      aria-labelledby="user-credentials-title"
+    >
+      <div class="credentials-heading">
+        <h2 id="user-credentials-title">Учётная запись создана</h2>
+        <button
+          type="button"
+          class="icon-button"
+          data-close="user-credentials-dialog"
+          aria-label="Закрыть"
+        >
+          ×
+        </button>
+      </div>
+      <p class="muted">
+        Данные для <strong id="created-user-name"></strong>. Пароль показан
+        только сейчас.
+      </p>
+      <dl class="credentials-list">
+        <div>
+          <dt>Логин</dt>
+          <dd id="created-user-username"></dd>
+          <button type="button" class="secondary" id="copy-user-username">
+            Копировать логин
+          </button>
+        </div>
+        <div>
+          <dt>Временный пароль</dt>
+          <dd id="created-user-password"></dd>
+          <button type="button" class="secondary" id="copy-user-password">
+            Копировать пароль
+          </button>
+        </div>
+      </dl>
+      <p
+        id="user-credentials-status"
+        class="credentials-status"
+        role="status"
+        aria-live="polite"
+      ></p>
+      <div class="dialog-actions">
+        <button
+          type="button"
+          class="primary"
+          data-close="user-credentials-dialog"
+        >
+          Готово
+        </button>
+      </div>
+    </dialog>
+    <dialog
+      id="item-dialog"
+      class="product-editor"
+      aria-labelledby="item-title"
+    >
+      <form id="item-form" novalidate>
+        <div class="editor-header">
+          <div>
+            <span class="eyebrow">Номенклатура склада</span>
+            <h2 id="item-title">Новый товар</h2>
+            <p id="product-sku" class="muted small">
+              Артикул будет присвоен при сохранении
+            </p>
+          </div>
+          <button
+            type="button"
+            class="icon-button"
+            data-close="item-dialog"
+            aria-label="Закрыть редактор"
+          >
+            ×
+          </button>
+        </div>
+        <div class="editor-layout">
+          <nav class="editor-nav" aria-label="Разделы карточки">
+            <button type="button" data-editor-section="section-identity">
+              Основное</button
+            ><button type="button" data-editor-section="section-media">
+              Фотографии</button
+            ><button type="button" data-editor-section="section-attributes">
+              Характеристики категории</button
+            ><button type="button" data-editor-section="section-logistics">
+              Габариты и упаковка</button
+            ><button type="button" data-editor-section="section-storage">
+              Хранение и прослеживаемость</button
+            ><button type="button" data-editor-section="section-commercial">
+              Учёт и готовность
+            </button>
+          </nav>
+          <div class="editor-sections">
+            <section class="editor-section" id="section-identity">
+              <h3>Основное</h3>
+              <p class="muted small">
+                Одна карточка — один вариант товара с собственным артикулом.
+              </p>
+              <div class="field-grid">
+                <input type="hidden" id="product-seller_id" name="seller_id" value="0">
+                <div class="field seller-lookup">
+                  <label for="product-seller-search">Продавец</label>
+                  <input type="search" id="product-seller-search" autocomplete="off" maxlength="120" placeholder="Название или код продавца" aria-describedby="product-seller_id-hint product-seller_id-error" aria-controls="product-seller-results" aria-expanded="false" aria-haspopup="true">
+                  <div id="product-seller-results" class="seller-results" hidden></div>
+                  <small class="muted" id="product-seller_id-hint">Введите название и выберите существующего продавца из результатов.</small>
+                  <small class="field-error" id="product-seller_id-error"></small>
+                </div>
+                <div class="field">
+                  <label for="product-name">Название товара *</label
+                  ><input
+                    id="product-name"
+                    name="name"
+                    aria-describedby="product-name-hint product-name-error"
+                    type="text"
+                    maxlength="255"
+                  /><small class="muted" id="product-name-hint"></small
+                  ><small class="field-error" id="product-name-error"></small>
+                </div>
+                <div class="field">
+                  <label for="product-category">Категория</label
+                  ><select
+                    id="product-category"
+                    name="category"
+                    aria-describedby="product-category-hint product-category-error"
+                  >
+                    <option value="other">Прочие товары</option></select
+                  ><small class="muted" id="product-category-hint"></small
+                  ><small
+                    class="field-error"
+                    id="product-category-error"
+                  ></small>
+                </div>
+                <div class="field">
+                  <label for="product-brand">Бренд</label
+                  ><input
+                    id="product-brand"
+                    name="brand"
+                    aria-describedby="product-brand-hint product-brand-error"
+                    type="text"
+                    maxlength="120"
+                  /><small class="muted" id="product-brand-hint"
+                    >Для товара без бренда укажите «Без бренда».</small
+                  ><small class="field-error" id="product-brand-error"></small>
+                </div>
+                <div class="field">
+                  <label for="product-manufacturer">Производитель</label
+                  ><input
+                    id="product-manufacturer"
+                    name="manufacturer"
+                    aria-describedby="product-manufacturer-hint product-manufacturer-error"
+                    type="text"
+                    maxlength="120"
+                  /><small class="muted" id="product-manufacturer-hint"></small
+                  ><small
+                    class="field-error"
+                    id="product-manufacturer-error"
+                  ></small>
+                </div>
+                <div class="field">
+                  <label for="product-country">Страна производства</label
+                  ><input
+                    id="product-country"
+                    name="country"
+                    aria-describedby="product-country-hint product-country-error"
+                    type="text"
+                    maxlength="120"
+                  /><small class="muted" id="product-country-hint"></small
+                  ><small
+                    class="field-error"
+                    id="product-country-error"
+                  ></small>
+                </div>
+                <div class="field">
+                  <label for="product-vendor_code">Артикул производителя</label
+                  ><input
+                    id="product-vendor_code"
+                    name="vendor_code"
+                    aria-describedby="product-vendor_code-hint product-vendor_code-error"
+                    type="text"
+                    maxlength="120"
+                  /><small class="muted" id="product-vendor_code-hint"></small
+                  ><small
+                    class="field-error"
+                    id="product-vendor_code-error"
+                  ></small>
+                </div>
+                <div class="field">
+                  <label for="product-group_code">Код модели / группы</label
+                  ><input
+                    id="product-group_code"
+                    name="group_code"
+                    aria-describedby="product-group_code-hint product-group_code-error"
+                    type="text"
+                    maxlength="120"
+                  /><small class="muted" id="product-group_code-hint"
+                    >Объединяет варианты размера, цвета или фасовки.</small
+                  ><small
+                    class="field-error"
+                    id="product-group_code-error"
+                  ></small>
+                </div>
+                <div class="field">
+                  <label for="product-barcode">Штрихкод GTIN / EAN / UPC</label
+                  ><input
+                    id="product-barcode"
+                    name="barcode"
+                    aria-describedby="product-barcode-hint product-barcode-error"
+                    type="text"
+                    maxlength="14"
+                    inputmode="numeric"
+                  /><small class="muted" id="product-barcode-hint"
+                    >Из маркировки производителя. Не заменяет внутренний
+                    артикул.</small
+                  ><small
+                    class="field-error"
+                    id="product-barcode-error"
+                  ></small>
+                </div>
+                <div class="field">
+                  <label for="product-description">Описание</label
+                  ><textarea
+                    id="product-description"
+                    name="description"
+                    aria-describedby="product-description-hint product-description-error"
+                    rows="4"
+                    maxlength="5000"
+                  ></textarea
+                  ><small class="muted" id="product-description-hint"
+                    >Назначение, особенности и комплектация — до 5000
+                    символов.</small
+                  ><small
+                    class="field-error"
+                    id="product-description-error"
+                  ></small>
+                </div>
+              </div>
+            </section>
+            <section class="editor-section" id="section-media">
+              <h3>Фотографии</h3>
+              <p class="muted small">
+                До 6 фото JPEG, PNG или WebP. Каждое до 5 МБ, всего до 20 МБ.
+                Первое фото — главное.
+              </p>
+              <div class="field-grid">
+                <div class="media-upload">
+                  <label for="product-files">Добавить фотографии</label
+                  ><input
+                    id="product-files"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    multiple
+                    aria-describedby="product-images-error"
+                  /><input
+                    id="product-images"
+                    name="images"
+                    type="hidden"
+                  /><small
+                    id="product-images-error"
+                    class="field-error"
+                  ></small>
+                  <div id="product-gallery-editor" class="gallery-editor"></div>
+                  <p class="muted small">
+                    Кнопка «Главное» меняет обложку. Удалённые фото исчезнут
+                    только после сохранения карточки.
+                  </p>
+                </div>
+              </div>
+            </section>
+            <section class="editor-section" id="section-attributes">
+              <h3>Характеристики категории</h3>
+              <p class="muted small">
+                Заполняйте только применимые характеристики по маркировке. Поля со
+                звёздочкой нужны для активации. Объём — для жидкостей, масса — для
+                твёрдых средств, количество — для таблеток и штучных упаковок.
+                Количество внутри упаковки не равно складскому остатку.
+                Вес и размеры для размещения на складе задаются в разделе «Габариты и упаковка».
+              </p>
+              <div class="field-grid">
+                <div id="product-attributes" class="field-grid"></div>
+              </div>
+            </section>
+            <section class="editor-section" id="section-logistics">
+              <h3>Габариты и упаковка</h3>
+              <p class="muted small">
+                Размеры изделия и его потребительской упаковки. Для размещения
+                на складе используются габариты упаковки.
+              </p>
+              <div class="field-grid">
+                <div class="field">
+                  <label for="product-length_mm">Длина изделия, мм</label
+                  ><input
+                    id="product-length_mm"
+                    name="length_mm"
+                    aria-describedby="product-length_mm-hint product-length_mm-error"
+                    type="number"
+                    min="0"
+                    step="1"
+                  /><small class="muted" id="product-length_mm-hint"></small
+                  ><small
+                    class="field-error"
+                    id="product-length_mm-error"
+                  ></small>
+                </div>
+                <div class="field">
+                  <label for="product-width_mm">Ширина изделия, мм</label
+                  ><input
+                    id="product-width_mm"
+                    name="width_mm"
+                    aria-describedby="product-width_mm-hint product-width_mm-error"
+                    type="number"
+                    min="0"
+                    step="1"
+                  /><small class="muted" id="product-width_mm-hint"></small
+                  ><small
+                    class="field-error"
+                    id="product-width_mm-error"
+                  ></small>
+                </div>
+                <div class="field">
+                  <label for="product-height_mm">Высота изделия, мм</label
+                  ><input
+                    id="product-height_mm"
+                    name="height_mm"
+                    aria-describedby="product-height_mm-hint product-height_mm-error"
+                    type="number"
+                    min="0"
+                    step="1"
+                  /><small class="muted" id="product-height_mm-hint"></small
+                  ><small
+                    class="field-error"
+                    id="product-height_mm-error"
+                  ></small>
+                </div>
+                <div class="field">
+                  <label for="product-weight_g">Вес нетто, г</label
+                  ><input
+                    id="product-weight_g"
+                    name="weight_g"
+                    aria-describedby="product-weight_g-hint product-weight_g-error"
+                    type="number"
+                    min="0"
+                    step="1"
+                  /><small class="muted" id="product-weight_g-hint"></small
+                  ><small
+                    class="field-error"
+                    id="product-weight_g-error"
+                  ></small>
+                </div>
+                <div class="field">
+                  <label for="product-package_length_mm"
+                    >Длина упаковки, мм</label
+                  ><input
+                    id="product-package_length_mm"
+                    name="package_length_mm"
+                    aria-describedby="product-package_length_mm-hint product-package_length_mm-error"
+                    type="number"
+                    min="0"
+                    step="1"
+                  /><small
+                    class="muted"
+                    id="product-package_length_mm-hint"
+                  ></small
+                  ><small
+                    class="field-error"
+                    id="product-package_length_mm-error"
+                  ></small>
+                </div>
+                <div class="field">
+                  <label for="product-package_width_mm"
+                    >Ширина упаковки, мм</label
+                  ><input
+                    id="product-package_width_mm"
+                    name="package_width_mm"
+                    aria-describedby="product-package_width_mm-hint product-package_width_mm-error"
+                    type="number"
+                    min="0"
+                    step="1"
+                  /><small
+                    class="muted"
+                    id="product-package_width_mm-hint"
+                  ></small
+                  ><small
+                    class="field-error"
+                    id="product-package_width_mm-error"
+                  ></small>
+                </div>
+                <div class="field">
+                  <label for="product-package_height_mm"
+                    >Высота упаковки, мм</label
+                  ><input
+                    id="product-package_height_mm"
+                    name="package_height_mm"
+                    aria-describedby="product-package_height_mm-hint product-package_height_mm-error"
+                    type="number"
+                    min="0"
+                    step="1"
+                  /><small
+                    class="muted"
+                    id="product-package_height_mm-hint"
+                  ></small
+                  ><small
+                    class="field-error"
+                    id="product-package_height_mm-error"
+                  ></small>
+                </div>
+                <div class="field">
+                  <label for="product-gross_weight_g">Вес брутто, г</label
+                  ><input
+                    id="product-gross_weight_g"
+                    name="gross_weight_g"
+                    aria-describedby="product-gross_weight_g-hint product-gross_weight_g-error"
+                    type="number"
+                    min="0"
+                    step="1"
+                  /><small
+                    class="muted"
+                    id="product-gross_weight_g-hint"
+                  ></small
+                  ><small
+                    class="field-error"
+                    id="product-gross_weight_g-error"
+                  ></small>
+                </div>
+                <div class="field">
+                  <label for="product-units_per_box"
+                    >Единиц в транспортном коробе</label
+                  ><input
+                    id="product-units_per_box"
+                    name="units_per_box"
+                    aria-describedby="product-units_per_box-hint product-units_per_box-error"
+                    type="number"
+                    min="0"
+                    step="1"
+                  /><small class="muted" id="product-units_per_box-hint"></small
+                  ><small
+                    class="field-error"
+                    id="product-units_per_box-error"
+                  ></small>
+                </div>
+                <div class="field">
+                  <label for="product-unit">Единица учёта</label
+                  ><select
+                    id="product-unit"
+                    name="unit"
+                    aria-describedby="product-unit-hint product-unit-error"
+                  >
+                    <option value="piece">Штука</option>
+                    <option value="pack">Упаковка</option>
+                    <option value="set">Комплект</option></select
+                  ><small class="muted" id="product-unit-hint"></small
+                  ><small class="field-error" id="product-unit-error"></small>
+                </div>
+                <div class="field check-field">
+                  <label for="product-fragile">Хрупкий товар</label
+                  ><input
+                    id="product-fragile"
+                    name="fragile"
+                    aria-describedby="product-fragile-hint product-fragile-error"
+                    type="checkbox"
+                  /><small class="muted" id="product-fragile-hint"></small
+                  ><small
+                    class="field-error"
+                    id="product-fragile-error"
+                  ></small>
+                </div>
+                <div class="field check-field">
+                  <label for="product-stackable">Разрешено штабелирование</label
+                  ><input
+                    id="product-stackable"
+                    name="stackable"
+                    aria-describedby="product-stackable-hint product-stackable-error"
+                    type="checkbox"
+                  /><small class="muted" id="product-stackable-hint"></small
+                  ><small
+                    class="field-error"
+                    id="product-stackable-error"
+                  ></small>
+                </div>
+              </div>
+            </section>
+            <section class="editor-section" id="section-storage">
+              <h3>Хранение и прослеживаемость</h3>
+              <p class="muted small">
+                Условия хранения и настройки учёта товара. Для продуктов питания
+                укажите срок годности и включите учёт партий.
+              </p>
+              <div class="field-grid">
+                <div class="field">
+                  <label for="product-storage_zone">Зона хранения</label
+                  ><select
+                    id="product-storage_zone"
+                    name="storage_zone"
+                    aria-describedby="product-storage_zone-hint product-storage_zone-error"
+                  >
+                    <option value="dry">Сухой склад</option>
+                    <option value="chilled">Холодильная зона</option>
+                    <option value="frozen">Морозильная зона</option>
+                    <option value="chemicals">
+                      Отдельная зона бытовой химии
+                    </option></select
+                  ><small class="muted" id="product-storage_zone-hint"></small
+                  ><small
+                    class="field-error"
+                    id="product-storage_zone-error"
+                  ></small>
+                </div>
+                <div class="field">
+                  <label for="product-temperature_min"
+                    >Минимальная температура, °C</label
+                  ><input
+                    id="product-temperature_min"
+                    name="temperature_min"
+                    aria-describedby="product-temperature_min-hint product-temperature_min-error"
+                    type="number"
+                    min="-100"
+                    max="100"
+                    step="any"
+                  /><small
+                    class="muted"
+                    id="product-temperature_min-hint"
+                  ></small
+                  ><small
+                    class="field-error"
+                    id="product-temperature_min-error"
+                  ></small>
+                </div>
+                <div class="field">
+                  <label for="product-temperature_max"
+                    >Максимальная температура, °C</label
+                  ><input
+                    id="product-temperature_max"
+                    name="temperature_max"
+                    aria-describedby="product-temperature_max-hint product-temperature_max-error"
+                    type="number"
+                    min="-100"
+                    max="100"
+                    step="any"
+                  /><small
+                    class="muted"
+                    id="product-temperature_max-hint"
+                  ></small
+                  ><small
+                    class="field-error"
+                    id="product-temperature_max-error"
+                  ></small>
+                </div>
+                <div class="field">
+                  <label for="product-shelf_life_days"
+                    >Срок годности, дней</label
+                  ><input
+                    id="product-shelf_life_days"
+                    name="shelf_life_days"
+                    aria-describedby="product-shelf_life_days-hint product-shelf_life_days-error"
+                    type="number"
+                    min="0"
+                    step="1"
+                  /><small class="muted" id="product-shelf_life_days-hint"
+                    >0 — не ограничен или пока не указан.</small
+                  ><small
+                    class="field-error"
+                    id="product-shelf_life_days-error"
+                  ></small>
+                </div>
+                <div class="field check-field">
+                  <label for="product-batch_tracking">Учитывать партии</label
+                  ><input
+                    id="product-batch_tracking"
+                    name="batch_tracking"
+                    aria-describedby="product-batch_tracking-hint product-batch_tracking-error"
+                    type="checkbox"
+                  /><small
+                    class="muted"
+                    id="product-batch_tracking-hint"
+                  ></small
+                  ><small
+                    class="field-error"
+                    id="product-batch_tracking-error"
+                  ></small>
+                </div>
+                <div class="field check-field">
+                  <label for="product-serial_tracking"
+                    >Учитывать серийные номера</label
+                  ><input
+                    id="product-serial_tracking"
+                    name="serial_tracking"
+                    aria-describedby="product-serial_tracking-hint product-serial_tracking-error"
+                    type="checkbox"
+                  /><small
+                    class="muted"
+                    id="product-serial_tracking-hint"
+                  ></small
+                  ><small
+                    class="field-error"
+                    id="product-serial_tracking-error"
+                  ></small>
+                </div>
+                <div class="field check-field">
+                  <label for="product-hazardous"
+                    >Требует особого обращения</label
+                  ><input
+                    id="product-hazardous"
+                    name="hazardous"
+                    aria-describedby="product-hazardous-hint product-hazardous-error"
+                    type="checkbox"
+                  /><small class="muted" id="product-hazardous-hint"></small
+                  ><small
+                    class="field-error"
+                    id="product-hazardous-error"
+                  ></small>
+                </div>
+                <div class="field">
+                  <label for="product-storage_notes"
+                    >Дополнительные условия</label
+                  ><textarea
+                    id="product-storage_notes"
+                    name="storage_notes"
+                    aria-describedby="product-storage_notes-hint product-storage_notes-error"
+                    rows="4"
+                    maxlength="1000"
+                  ></textarea
+                  ><small class="muted" id="product-storage_notes-hint"
+                    >Например: беречь от солнечного света, хранить
+                    вертикально.</small
+                  ><small
+                    class="field-error"
+                    id="product-storage_notes-error"
+                  ></small>
+                </div>
+              </div>
+            </section>
+            <section class="editor-section" id="section-commercial">
+              <h3>Учёт и готовность</h3>
+              <p class="muted small">
+                Черновик можно сохранить с неполными данными. Активная карточка
+                должна содержать фото, описание, бренд, цену, габариты упаковки
+                и обязательные характеристики.
+              </p>
+              <div class="field-grid">
+                <div class="field">
+                  <label for="product-price">Учётная цена, ₽</label
+                  ><input
+                    id="product-price"
+                    name="price"
+                    aria-describedby="product-price-hint product-price-error"
+                    type="number"
+                    min="0"
+                    step="1"
+                  /><small class="muted" id="product-price-hint"></small
+                  ><small class="field-error" id="product-price-error"></small>
+                </div>
+                <div class="field">
+                  <label id="product-quantity-label" for="product-quantity"
+                    >Начальный остаток</label
+                  ><input
+                    id="product-quantity"
+                    name="quantity"
+                    aria-describedby="product-quantity-hint product-quantity-error"
+                    type="number"
+                    min="0"
+                    step="1"
+                  /><small class="muted" id="product-quantity-hint"
+                    >При редактировании остаток доступен только для
+                    просмотра.</small
+                  ><small
+                    class="field-error"
+                    id="product-quantity-error"
+                  ></small>
+                </div>
+                <div class="field">
+                  <label for="product-status">Статус карточки</label
+                  ><select
+                    id="product-status"
+                    name="status"
+                    aria-describedby="product-status-hint product-status-error"
+                  >
+                    <option value="draft">Черновик</option>
+                    <option value="active">Активна</option>
+                    <option value="archived">Архив</option></select
+                  ><small class="muted" id="product-status-hint"
+                    >Архивирование доступно при нулевом остатке. Карточку можно
+                    восстановить из архива.</small
+                  ><small class="field-error" id="product-status-error"></small>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+        <div class="editor-footer">
+          <p class="form-error" role="alert"></p>
 
-</body></html>
+          <div class="dialog-actions">
+            <button type="button" class="secondary" data-close="item-dialog">
+              Отмена</button
+            ><button type="submit" class="primary">Сохранить карточку</button>
+          </div>
+        </div>
+      </form>
+    </dialog>
+    <dialog
+      id="product-detail"
+      class="product-detail"
+      aria-labelledby="detail-window-title"
+    >
+      <div class="dialog-heading">
+        <h2 id="detail-window-title">Карточка товара</h2>
+        <button
+          type="button"
+          class="icon-button"
+          data-close="product-detail"
+          aria-label="Закрыть карточку"
+        >
+          ×
+        </button>
+      </div>
+      <div id="product-detail-content"></div>
+      <div class="dialog-actions">
+        <button type="button" class="secondary" id="product-history">
+          История изменений</button
+        ><button type="button" class="secondary" id="product-stock">
+          Где хранится</button
+        ><button type="button" class="secondary" id="product-variants">
+          Все товары категории</button
+        ><button type="button" class="secondary" id="product-copy">
+          Создать похожий</button
+        ><button type="button" class="primary" id="product-edit">
+          Редактировать</button
+        ><button type="button" class="secondary" data-close="product-detail">
+          Закрыть
+        </button>
+      </div>
+    </dialog>
+
+    <dialog
+      id="wms-config-dialog"
+      class="wms-config-dialog"
+      aria-labelledby="wms-config-title"
+    >
+      <form id="wms-config-form" novalidate>
+        <div class="dialog-heading">
+          <h2 id="wms-config-title">Настройка</h2>
+          <button
+            type="button"
+            class="icon-button"
+            data-close="wms-config-dialog"
+            aria-label="Закрыть"
+          >
+            ×
+          </button>
+        </div>
+        <p class="muted small" id="wms-config-hint"></p>
+        <div id="wms-config-fields" class="field-grid"></div>
+        <p class="form-error" role="alert"></p>
+
+        <div class="dialog-actions">
+          <button
+            type="button"
+            class="secondary"
+            data-close="wms-config-dialog"
+          >
+            Отмена</button
+          ><button class="primary" type="submit">Сохранить</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog
+      id="wms-document-dialog"
+      class="wms-document-dialog"
+      aria-labelledby="wms-document-title"
+    >
+      <form id="wms-document-form" novalidate>
+        <div class="editor-header">
+          <div>
+            <span class="eyebrow">Складская операция</span>
+            <h2 id="wms-document-title">Новая операция</h2>
+            <p class="muted small">
+              Укажите товары и количество. Черновик сохранит ввод без изменения
+              остатков.
+            </p>
+          </div>
+          <button
+            type="button"
+            class="icon-button"
+            data-close="wms-document-dialog"
+            aria-label="Закрыть редактор"
+          >
+            ×
+          </button>
+        </div>
+        <div class="wms-document-body">
+          <div id="wms-document-fields" class="field-grid"></div>
+          <details class="operation-help">
+            <summary>Как выполняется операция</summary>
+            <div id="wms-kind-help" class="help"></div>
+          </details>
+          <section class="wms-line-search">
+            <label for="wms-lookup">Добавить товар</label>
+            <div>
+              <input
+                id="wms-lookup"
+                type="search"
+                placeholder="Введите запрос"
+              /><button type="button" id="wms-lookup-button" class="secondary">
+                Найти</button
+              ><button type="button" id="wms-source-map" class="secondary">
+                Выбрать на карте
+              </button>
+            </div>
+            <p id="wms-lookup-hint" class="muted small"></p>
+            <div id="wms-lookup-results"></div>
+          </section>
+          <input type="hidden" id="wms-lines" name="lines" /><small
+            id="wms-lines-error"
+            class="field-error"
+          ></small>
+          <div id="wms-document-lines"></div>
+        </div>
+        <div class="editor-footer">
+          <p class="form-error" role="alert"></p>
+
+          <div class="dialog-actions">
+            <span class="muted small" id="wms-line-count"></span
+            ><span class="muted small keyboard-hint"
+              >Ctrl / ⌘ + Enter — сохранить</span
+            ><button
+              type="button"
+              class="secondary"
+              data-close="wms-document-dialog"
+            >
+              Отмена</button
+            ><button type="submit" class="primary">Сохранить черновик</button>
+          </div>
+        </div>
+      </form>
+    </dialog>
+    <dialog
+      id="wms-document-view"
+      class="wms-document-dialog"
+      aria-labelledby="wms-view-title"
+    >
+      <div class="editor-header">
+        <div>
+          <span class="eyebrow">Складская операция</span>
+          <h2 id="wms-view-title"></h2>
+        </div>
+        <button
+          class="icon-button"
+          data-close="wms-document-view"
+          aria-label="Закрыть документ"
+        >
+          ×
+        </button>
+      </div>
+      <div id="wms-view-content" class="wms-document-body"></div>
+      <div class="editor-footer">
+        <p id="wms-view-error" role="alert" class="form-error"></p>
+        <div id="wms-view-actions" class="dialog-actions"></div>
+      </div>
+    </dialog>
+    <dialog
+      id="wms-action-dialog"
+      class="wms-action-dialog"
+      aria-labelledby="wms-action-title"
+    >
+      <form id="wms-action-form" novalidate>
+        <div class="dialog-heading">
+          <h2 id="wms-action-title"></h2>
+          <button
+            type="button"
+            class="icon-button"
+            data-close="wms-action-dialog"
+            aria-label="Закрыть"
+          >
+            ×
+          </button>
+        </div>
+        <div id="wms-action-content"></div>
+        <p class="form-error" role="alert"></p>
+
+        <div class="dialog-actions">
+          <button
+            type="button"
+            class="secondary"
+            data-close="wms-action-dialog"
+          >
+            Отмена</button
+          ><button type="submit" class="primary" id="wms-action-confirm">
+            Подтвердить
+          </button>
+        </div>
+      </form>
+    </dialog>
+    <dialog
+      id="wms-cell-dialog"
+      class="wms-document-dialog"
+      aria-labelledby="wms-cell-title"
+    >
+      <div class="dialog-heading">
+        <h2 id="wms-cell-title">Выбор ячейки</h2>
+        <button
+          class="icon-button"
+          data-close="wms-cell-dialog"
+          aria-label="Закрыть карту"
+        >
+          ×
+        </button>
+      </div>
+      <p class="muted small" id="wms-cell-hint"></p>
+      <div id="wms-cell-content"></div>
+    </dialog>
+    <dialog
+      id="wms-history-dialog"
+      class="wms-action-dialog"
+      aria-labelledby="wms-history-title"
+    >
+      <div class="dialog-heading">
+        <h2 id="wms-history-title">Движения остатка</h2>
+        <button
+          class="icon-button"
+          data-close="wms-history-dialog"
+          aria-label="Закрыть журнал"
+        >
+          ×
+        </button>
+      </div>
+      <div id="wms-history-content"></div>
+    </dialog>
+  </body>
+</html>

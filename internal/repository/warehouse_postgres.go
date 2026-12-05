@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"time"
 
 	"WBTech_L3.7/internal/model"
@@ -59,6 +60,9 @@ func (r *WarehouseRepository) Create(ctx context.Context, i model.Item, user str
 		return 0, "", e
 	}
 	defer tx.Rollback()
+	if e = validateCardSeller(ctx, tx, i.Details.SellerID); e != nil {
+		return 0, "", e
+	}
 	attrs, _ := json.Marshal(i.Characteristics)
 	details, _ := json.Marshal(i.Details)
 	e = tx.QueryRowContext(ctx, `INSERT INTO items(sku,name,description,category,length_mm,width_mm,height_mm,weight_g,characteristics,quantity,price,status,barcode,details)
@@ -77,6 +81,9 @@ func (r *WarehouseRepository) Update(ctx context.Context, i model.Item, user str
 		return e
 	}
 	defer tx.Rollback()
+	if e = validateCardSeller(ctx, tx, i.Details.SellerID); e != nil {
+		return e
+	}
 	var version, qty int
 	if e = tx.QueryRowContext(ctx, `SELECT version,quantity FROM items WHERE id=$1 FOR UPDATE`, i.ID).Scan(&version, &qty); e != nil {
 		return e
@@ -84,6 +91,44 @@ func (r *WarehouseRepository) Update(ctx context.Context, i model.Item, user str
 	if version != i.Version {
 		return ErrProductConflict
 	}
+	var raw []byte
+	if e = tx.QueryRowContext(ctx, `SELECT to_jsonb(items) FROM items WHERE id=$1`, i.ID).Scan(&raw); e != nil {
+		return e
+	}
+	var previous model.Item
+	if e = json.Unmarshal(raw, &previous); e != nil {
+		return e
+	}
+	if sameProductFields(previous, i) {
+		rows, err := tx.QueryContext(ctx, `SELECT id FROM product_images WHERE item_id=$1 ORDER BY position`, i.ID)
+		if err != nil {
+			return err
+		}
+		ids := []string{}
+		for rows.Next() {
+			var id string
+			if err = rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return err
+		}
+		same := len(ids) == len(i.Images)
+		for n, im := range i.Images {
+			if n >= len(ids) || im.ID != ids[n] || len(im.Bytes) > 0 {
+				same = false
+			}
+		}
+		if same {
+			return tx.Commit()
+		}
+	}
+
 	if i.Status == "archived" && qty > 0 {
 		return ErrHasStock
 	}
@@ -305,4 +350,35 @@ func (r *WarehouseRepository) GetLogs(ctx context.Context, from, to time.Time, u
 		logs = append(logs, l)
 	}
 	return logs, rows.Err()
+}
+
+func validateCardSeller(ctx context.Context, tx *sql.Tx, id int) error {
+	if id == 0 {
+		return nil
+	}
+	var valid bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM wms_partners WHERE id=$1 AND kind='seller' AND active)`, id).Scan(&valid); err != nil {
+		return err
+	}
+	if !valid {
+		return wmsField("seller_id", "Выберите действующего продавца из списка.")
+	}
+	return nil
+}
+
+// Compare editable content, ignoring missing optional keys and read-only stock metadata.
+func sameProductFields(a, b model.Item) bool {
+	clean := func(attrs map[string]string) map[string]string {
+		out := map[string]string{}
+		for k, v := range attrs {
+			if v != "" {
+				out[k] = v
+			}
+		}
+		return out
+	}
+	fields := func(i model.Item) []any {
+		return []any{i.Name, i.Description, i.Category, i.Price, i.Status, i.Barcode, i.LengthMM, i.WidthMM, i.HeightMM, i.WeightG, i.Details, clean(i.Characteristics)}
+	}
+	return reflect.DeepEqual(fields(a), fields(b))
 }

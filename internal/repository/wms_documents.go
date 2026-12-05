@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -13,13 +14,13 @@ import (
 	"WBTech_L3.7/internal/model"
 )
 
-const documentSelect = `SELECT id,number,kind,status,COALESCE(from_warehouse_id,0),COALESCE(to_warehouse_id,0),COALESCE(partner_id,0),COALESCE(source_document_id,0),reference,reason,version,created_by,created_at,updated_at,COALESCE(assigned_to,'') FROM wms_documents `
+const documentSelect = `SELECT id,number,kind,status,COALESCE(from_warehouse_id,0),COALESCE(to_warehouse_id,0),COALESCE(partner_id,0),COALESCE(source_document_id,0),reference,reason,version,created_by,created_at,updated_at,COALESCE(assigned_to,''),COALESCE(owner_id,0) FROM wms_documents `
 
 func scanDocument(row scanner) (model.WMSDocument, error) {
 	var d model.WMSDocument
 	d.Lines = []model.WMSLine{}
 	d.Events = []model.WMSEvent{}
-	e := row.Scan(&d.ID, &d.Number, &d.Kind, &d.Status, &d.FromWarehouseID, &d.ToWarehouseID, &d.PartnerID, &d.SourceDocumentID, &d.Reference, &d.Reason, &d.Version, &d.CreatedBy, &d.CreatedAt, &d.UpdatedAt, &d.AssignedTo)
+	e := row.Scan(&d.ID, &d.Number, &d.Kind, &d.Status, &d.FromWarehouseID, &d.ToWarehouseID, &d.PartnerID, &d.SourceDocumentID, &d.Reference, &d.Reason, &d.Version, &d.CreatedBy, &d.CreatedAt, &d.UpdatedAt, &d.AssignedTo, &d.OwnerID)
 	return d, e
 }
 func readDocument(ctx context.Context, q queryer, id int) (model.WMSDocument, error) {
@@ -67,13 +68,13 @@ func (r *WMSRepository) Document(ctx context.Context, id int) (model.WMSDocument
 }
 func (r *WMSRepository) Documents(ctx context.Context, f model.DocumentFilter) (model.DocumentList, error) {
 	out := model.DocumentList{Documents: []model.WMSDocument{}, Page: f.Page, Limit: f.Limit}
-	where := `WHERE ($1='' OR kind=$1) AND ($2='' OR status=$2) AND ($3=0 OR from_warehouse_id=$3 OR to_warehouse_id=$3) AND ($4='%%' OR number ILIKE $4 OR reference ILIKE $4 OR reason ILIKE $4)`
-	args := []any{f.Kind, f.Status, f.WarehouseID, "%" + f.Query + "%"}
+	where := `WHERE ($1='' OR kind=$1) AND ($2='' OR status=$2) AND ($3=0 OR from_warehouse_id=$3 OR to_warehouse_id=$3) AND ($4='%%' OR number ILIKE $4 OR reference ILIKE $4 OR reason ILIKE $4) AND ($5='' OR assigned_to=$5) AND (NOT $6 OR (kind='move' AND assigned_to IS NOT NULL))`
+	args := []any{f.Kind, f.Status, f.WarehouseID, "%" + f.Query + "%", f.AssignedTo, f.TasksOnly}
 	if e := r.db.QueryRowContext(ctx, `SELECT count(*) FROM wms_documents `+where, args...).Scan(&out.Total); e != nil {
 		return out, e
 	}
 	args = append(args, f.Limit, (f.Page-1)*f.Limit)
-	rows, e := r.db.QueryContext(ctx, documentSelect+where+` ORDER BY id DESC LIMIT $5 OFFSET $6`, args...)
+	rows, e := r.db.QueryContext(ctx, documentSelect+where+` ORDER BY id DESC LIMIT $7 OFFSET $8`, args...)
 	if e != nil {
 		return out, e
 	}
@@ -94,7 +95,7 @@ func (r *WMSRepository) Summary(ctx context.Context) (map[string]any, error) {
  'reserved',(SELECT COALESCE(sum(reserved),0) FROM wms_stock),
  'available',(SELECT COALESCE(sum(s.quantity-s.reserved),0) FROM wms_stock s JOIN wms_lots l ON l.id=s.lot_id JOIN wms_cells c ON c.id=s.cell_id JOIN wms_zones z ON z.id=c.zone_id JOIN wms_warehouses w ON w.id=z.warehouse_id WHERE s.condition='good' AND (l.expires_on IS NULL OR l.expires_on>CURRENT_DATE) AND NOT c.blocked AND z.active AND w.active),
  'quarantine',(SELECT COALESCE(sum(quantity),0) FROM wms_stock WHERE condition<>'good'),
- 'expiring',(SELECT COALESCE(sum(s.quantity),0) FROM wms_stock s JOIN wms_lots l ON l.id=s.lot_id WHERE l.expires_on<=CURRENT_DATE+30),
+ 'expiring',(SELECT COALESCE(sum(s.quantity),0) FROM wms_stock s JOIN wms_lots l ON l.id=s.lot_id WHERE l.expires_on>CURRENT_DATE AND l.expires_on<=CURRENT_DATE+30),
  'in_transit',(SELECT COALESCE(sum(l.quantity-l.received_quantity-l.lost_quantity),0) FROM wms_document_lines l JOIN wms_documents d ON d.id=l.document_id WHERE d.kind='transfer' AND d.status IN ('shipped','partial')),
  'open_documents',(SELECT count(*) FROM wms_documents WHERE status NOT IN ('completed','cancelled','rejected')))`).Scan(&raw)
 	out := map[string]any{}
@@ -156,6 +157,18 @@ func (r *WMSRepository) SaveDocument(ctx context.Context, d model.WMSDocument, u
 			}
 		}
 	}
+	if d.Kind == "receipt" {
+		var valid bool
+		if e = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM wms_partners WHERE id=$1 AND kind='seller' AND active)`, d.OwnerID).Scan(&valid); e != nil {
+			return d, e
+		}
+		if !valid {
+			return d, wmsField("owner_id", "Выберите действующего продавца — владельца товара.")
+		}
+	} else {
+		d.OwnerID = 0
+	}
+
 	partnerKind := ""
 	if d.Kind == "receipt" || d.Kind == "supplier_return" {
 		partnerKind = "supplier"
@@ -175,6 +188,9 @@ func (r *WMSRepository) SaveDocument(ctx context.Context, d model.WMSDocument, u
 	} else {
 		d.PartnerID = 0
 	}
+	if e = validatePickupCity(ctx, tx, d); e != nil {
+		return d, e
+	}
 	if d.Kind == "return" {
 		original, err := readDocument(ctx, tx, d.SourceDocumentID)
 		if err != nil {
@@ -188,6 +204,7 @@ func (r *WMSRepository) SaveDocument(ctx context.Context, d model.WMSDocument, u
 	}
 	countIDs := map[int]bool{}
 	returnIDs := map[int]bool{}
+	requested := map[int]int{}
 	for n := range d.Lines {
 		l := &d.Lines[n]
 		if d.Kind == "return" {
@@ -196,12 +213,12 @@ func (r *WMSRepository) SaveDocument(ctx context.Context, d model.WMSDocument, u
 			}
 			returnIDs[l.SourceLineID] = true
 			var source model.WMSLine
-			err := tx.QueryRowContext(ctx, `SELECT item_id,quantity,lot_number,serial,COALESCE(manufactured_on::text,''),COALESCE(expires_on::text,'') FROM wms_document_lines WHERE id=$1 AND document_id=$2`, l.SourceLineID, d.SourceDocumentID).Scan(&source.ItemID, &source.Quantity, &source.LotNumber, &source.Serial, &source.ManufacturedOn, &source.ExpiresOn)
+			err := tx.QueryRowContext(ctx, `SELECT item_id,quantity-COALESCE((SELECT sum(rl.quantity) FROM wms_document_lines rl JOIN wms_documents rd ON rd.id=rl.document_id WHERE rl.source_line_id=source.id AND rd.kind='return' AND rd.status='completed'),0),lot_number,serial,COALESCE(manufactured_on::text,''),COALESCE(expires_on::text,'') FROM wms_document_lines source WHERE id=$1 AND document_id=$2`, l.SourceLineID, d.SourceDocumentID).Scan(&source.ItemID, &source.Quantity, &source.LotNumber, &source.Serial, &source.ManufacturedOn, &source.ExpiresOn)
 			if err != nil {
 				return d, lineField(n, "item_id", "Выберите строку исходной отгрузки.")
 			}
 			if l.ItemID != source.ItemID || l.Quantity > source.Quantity {
-				return d, lineField(n, "quantity", "Возвращается товар и количество из исходной отгрузки.")
+				return d, lineField(n, "quantity", "Выберите товар из исходной отгрузки и количество не больше ещё не возвращённого остатка.")
 			}
 			l.LotNumber = source.LotNumber
 			l.Serial = source.Serial
@@ -235,6 +252,21 @@ func (r *WMSRepository) SaveDocument(ctx context.Context, d model.WMSDocument, u
 			}
 			if s.WarehouseID != d.FromWarehouseID {
 				return d, lineField(n, "stock_id", "Ячейка принадлежит другому складу.")
+			}
+			if l.ItemID != 0 && l.ItemID != s.ItemID {
+				return d, lineField(n, "item_id", "Товар не соответствует выбранному остатку. Выберите товар и партию заново.")
+			}
+			if d.Kind != "count" {
+				requested[s.ID] += l.Quantity
+				if requested[s.ID] > s.Available {
+					return d, lineField(n, "quantity", fmt.Sprintf("Свободно %d ед. Все строки этой партии вместе не должны превышать свободный остаток.", s.Available))
+				}
+			}
+			if s.Details.SerialTracking && l.Quantity > 1 {
+				return d, lineField(n, "quantity", "Для серийного товара допустима только одна единица (при пересчёте также ноль).")
+			}
+			if d.Kind == "move" && s.CellID == l.ToCellID {
+				return d, lineField(n, "to_cell_id", "Выберите другую ячейку: товар уже находится здесь.")
 			}
 			l.ItemID = s.ItemID
 			l.LotNumber = s.LotNumber
@@ -315,12 +347,12 @@ func (r *WMSRepository) SaveDocument(ctx context.Context, d model.WMSDocument, u
 			return d, wmsFail("Тип созданного документа не меняется. Создайте другой документ.")
 		}
 		event = "edited"
-		_, e = tx.ExecContext(ctx, `UPDATE wms_documents SET from_warehouse_id=NULLIF($2,0),to_warehouse_id=NULLIF($3,0),partner_id=NULLIF($4,0),reference=$5,reason=$6,source_document_id=NULLIF($7,0),version=version+1,updated_at=now() WHERE id=$1`, d.ID, d.FromWarehouseID, d.ToWarehouseID, d.PartnerID, d.Reference, d.Reason, d.SourceDocumentID)
+		_, e = tx.ExecContext(ctx, `UPDATE wms_documents SET from_warehouse_id=NULLIF($2,0),to_warehouse_id=NULLIF($3,0),partner_id=NULLIF($4,0),reference=$5,reason=$6,source_document_id=NULLIF($7,0),version=version+1,updated_at=now(),owner_id=NULLIF($8,0) WHERE id=$1`, d.ID, d.FromWarehouseID, d.ToWarehouseID, d.PartnerID, d.Reference, d.Reason, d.SourceDocumentID, d.OwnerID)
 		if e == nil {
 			_, e = tx.ExecContext(ctx, `DELETE FROM wms_document_lines WHERE document_id=$1`, d.ID)
 		}
 	} else {
-		e = tx.QueryRowContext(ctx, `INSERT INTO wms_documents(number,kind,from_warehouse_id,to_warehouse_id,partner_id,reference,reason,created_by,source_document_id) VALUES('WMS-'||to_char(nextval('wms_document_number'),'FM00000000'),$1,NULLIF($2,0),NULLIF($3,0),NULLIF($4,0),$5,$6,$7,NULLIF($8,0)) RETURNING id`, d.Kind, d.FromWarehouseID, d.ToWarehouseID, d.PartnerID, d.Reference, d.Reason, user, d.SourceDocumentID).Scan(&d.ID)
+		e = tx.QueryRowContext(ctx, `INSERT INTO wms_documents(number,kind,from_warehouse_id,to_warehouse_id,partner_id,reference,reason,created_by,source_document_id,owner_id) VALUES('WMS-'||to_char(nextval('wms_document_number'),'FM00000000'),$1,NULLIF($2,0),NULLIF($3,0),NULLIF($4,0),$5,$6,$7,NULLIF($8,0),NULLIF($9,0)) RETURNING id`, d.Kind, d.FromWarehouseID, d.ToWarehouseID, d.PartnerID, d.Reference, d.Reason, user, d.SourceDocumentID, d.OwnerID).Scan(&d.ID)
 	}
 	if e != nil {
 		return d, wmsDBError(e)
@@ -393,6 +425,11 @@ func (r *WMSRepository) Act(ctx context.Context, id int, action string, a model.
 	}
 	if role != "admin" && action == "post" && (d.Kind == "writeoff" || d.Kind == "count") {
 		return d, &WMSError{Message: "Списание и корректировку инвентаризации проводит администратор.", Status: 403}
+	}
+	if slices.Contains([]string{"reserve", "ship", "post"}, action) {
+		if e = validatePickupCity(ctx, tx, d); e != nil {
+			return d, e
+		}
 	}
 	outbound := slices.Contains([]string{"transfer", "shipment", "supplier_return"}, d.Kind)
 	target := ""
@@ -629,7 +666,15 @@ func expired(date string) bool { return date != "" && date <= time.Now().UTC().F
 func getProductForStock(ctx context.Context, tx *sql.Tx, id int) (model.Item, error) {
 	return scanProduct(tx.QueryRowContext(ctx, productSelect+`WHERE i.id=$1`, id))
 }
-func ensureLot(ctx context.Context, tx *sql.Tx, l model.WMSLine, i model.Item, supplier int) (int, error) {
+func ensureLot(ctx context.Context, tx *sql.Tx, l model.WMSLine, i model.Item, supplier, seller int) (int, error) {
+	var valid bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM wms_partners WHERE id=$1 AND kind='seller' AND active)`, seller).Scan(&valid); err != nil {
+		return 0, err
+	}
+	if !valid {
+		return 0, wmsField("owner_id", "Выберите действующего продавца — владельца товара.")
+	}
+
 	if i.Details.BatchTracking && l.LotNumber == "" {
 		return 0, wmsFail("Для товара «" + i.Name + "» требуется номер партии.")
 	}
@@ -657,7 +702,7 @@ func ensureLot(ctx context.Context, tx *sql.Tx, l model.WMSLine, i model.Item, s
 	var id int
 	var made, expiry string
 	var owner int
-	e := tx.QueryRowContext(ctx, `SELECT id,COALESCE(manufactured_on::text,''),COALESCE(expires_on::text,''),COALESCE(supplier_id,0) FROM wms_lots WHERE item_id=$1 AND serial=$3 AND (number=$2 OR serial<>'')`, l.ItemID, l.LotNumber, l.Serial).Scan(&id, &made, &expiry, &owner)
+	e := tx.QueryRowContext(ctx, `SELECT id,COALESCE(manufactured_on::text,''),COALESCE(expires_on::text,''),COALESCE(supplier_id,0) FROM wms_lots WHERE item_id=$1 AND serial=$3 AND (number=$2 OR serial<>'') AND COALESCE(owner_id,0)=$4`, l.ItemID, l.LotNumber, l.Serial, seller).Scan(&id, &made, &expiry, &owner)
 	if e == nil {
 		if made != l.ManufacturedOn || expiry != l.ExpiresOn || supplier > 0 && owner > 0 && owner != supplier {
 			return 0, wmsFail("У этой партии уже указаны другие даты или поставщик. Проверьте её номер.")
@@ -667,7 +712,7 @@ func ensureLot(ctx context.Context, tx *sql.Tx, l model.WMSLine, i model.Item, s
 	if e != sql.ErrNoRows {
 		return 0, e
 	}
-	e = tx.QueryRowContext(ctx, `INSERT INTO wms_lots(item_id,number,serial,manufactured_on,expires_on,supplier_id) VALUES($1,$2,$3,NULLIF($4,'')::date,NULLIF($5,'')::date,NULLIF($6,0)) RETURNING id`, l.ItemID, l.LotNumber, l.Serial, l.ManufacturedOn, l.ExpiresOn, supplier).Scan(&id)
+	e = tx.QueryRowContext(ctx, `INSERT INTO wms_lots(item_id,number,serial,manufactured_on,expires_on,supplier_id,owner_id) VALUES($1,$2,$3,NULLIF($4,'')::date,NULLIF($5,'')::date,NULLIF($6,0),NULLIF($7,0)) RETURNING id`, l.ItemID, l.LotNumber, l.Serial, l.ManufacturedOn, l.ExpiresOn, supplier, seller).Scan(&id)
 	return id, e
 }
 func addToCell(ctx context.Context, tx *sql.Tx, d model.WMSDocument, l model.WMSLine, lot, cell, qty int, condition, user string) error {
@@ -737,7 +782,12 @@ func postDocument(ctx context.Context, tx *sql.Tx, d model.WMSDocument, user str
 			if d.Kind == "return" {
 				supplier = 0
 			}
-			lot, e := ensureLot(ctx, tx, l, i, supplier)
+			var lot int
+			if d.Kind == "return" {
+				e = tx.QueryRowContext(ctx, `SELECT s.lot_id FROM wms_document_lines source JOIN wms_stock s ON s.id=source.stock_id WHERE source.id=$1 AND source.document_id=$2`, l.SourceLineID, d.SourceDocumentID).Scan(&lot)
+			} else {
+				lot, e = ensureLot(ctx, tx, l, i, supplier, d.OwnerID)
+			}
 			if e != nil {
 				return e
 			}
@@ -932,6 +982,25 @@ func checkCell(ctx context.Context, tx *sql.Tx, id, warehouse int, item model.It
 		if same+qty > capacity {
 			return wmsFail("Для товара запрещено штабелирование: недостаточно места в один слой.")
 		}
+	}
+	return nil
+}
+
+func validatePickupCity(ctx context.Context, tx *sql.Tx, d model.WMSDocument) error {
+	if d.Kind != "shipment" && d.Kind != "return" {
+		return nil
+	}
+	warehouse := d.FromWarehouseID
+	if d.Kind == "return" {
+		warehouse = d.ToWarehouseID
+	}
+	var matches bool
+	err := tx.QueryRowContext(ctx, `SELECT lower(trim(w.city))=lower(trim(p.city)) AND trim(w.city)<>'' AND trim(p.city)<>'' FROM wms_warehouses w CROSS JOIN wms_partners p WHERE w.id=$1 AND p.id=$2 AND p.kind='pickup'`, warehouse, d.PartnerID).Scan(&matches)
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	if !matches {
+		return wmsField("partner_id", "Склад и ПВЗ должны находиться в одном городе. Проверьте город в настройках.")
 	}
 	return nil
 }

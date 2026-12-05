@@ -2,6 +2,7 @@ package model
 
 // One item represents one stock keeping unit; GroupCode links related variants.
 type ProductDetails struct {
+	SellerID        int      `json:"seller_id"`
 	Brand           string   `json:"brand"`
 	Manufacturer    string   `json:"manufacturer"`
 	Country         string   `json:"country"`
@@ -42,6 +43,8 @@ type ProductList struct {
 	Limit int    `json:"limit"`
 }
 type Attribute struct {
+	Min      float64  `json:"min"`
+	Step     float64  `json:"step,omitempty"`
 	Key      string   `json:"key"`
 	Label    string   `json:"label"`
 	Type     string   `json:"type"`

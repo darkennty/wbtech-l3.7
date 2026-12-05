@@ -78,7 +78,7 @@ func (h *Handler) wmsConfiguration(c *gin.Context) {
 }
 func (h *Handler) wmsStock(c *gin.Context) {
 	p, l := wmsPage(c)
-	v, e := h.services.WMS.Stock(c.Request.Context(), model.StockFilter{Query: c.Query("q"), Condition: c.Query("condition"), WarehouseID: wmsInt(c, "warehouse_id"), CellID: wmsInt(c, "cell_id"), ItemID: wmsInt(c, "item_id"), Page: p, Limit: l, AvailableOnly: c.Query("available") == "true"})
+	v, e := h.services.WMS.Stock(c.Request.Context(), model.StockFilter{OwnerID: wmsInt(c, "owner_id"), Query: c.Query("q"), Condition: c.Query("condition"), WarehouseID: wmsInt(c, "warehouse_id"), CellID: wmsInt(c, "cell_id"), StockID: wmsInt(c, "stock_id"), ItemID: wmsInt(c, "item_id"), Page: p, Limit: l, AvailableOnly: c.Query("available") == "true"})
 	if e != nil {
 		h.wmsError(c, e)
 		return
@@ -99,7 +99,7 @@ func (h *Handler) wmsStockHistory(c *gin.Context) {
 }
 func (h *Handler) wmsDocuments(c *gin.Context) {
 	p, l := wmsPage(c)
-	v, e := h.services.WMS.Documents(c.Request.Context(), model.DocumentFilter{Query: c.Query("q"), Kind: c.Query("kind"), Status: c.Query("status"), WarehouseID: wmsInt(c, "warehouse_id"), Page: p, Limit: l})
+	v, e := h.services.WMS.Documents(c.Request.Context(), model.DocumentFilter{Query: c.Query("q"), Kind: c.Query("kind"), Status: c.Query("status"), AssignedTo: c.Query("assigned_to"), TasksOnly: c.Query("tasks") == "true", WarehouseID: wmsInt(c, "warehouse_id"), Page: p, Limit: l})
 	if e != nil {
 		h.wmsError(c, e)
 		return
@@ -163,4 +163,25 @@ func (h *Handler) wmsWorkers(c *gin.Context) {
 		return
 	}
 	ReturnResultResponse(c, 200, gin.H{"workers": v})
+}
+
+func (h *Handler) wmsSellers(c *gin.Context) {
+	sellers, err := h.services.WMS.Sellers(c.Request.Context(), c.Query("q"), wmsInt(c, "id"))
+	if err != nil {
+		h.wmsError(c, err)
+		return
+	}
+	ReturnResultResponse(c, 200, gin.H{"sellers": sellers})
+}
+
+func (h *Handler) wmsDeleteWarehouse(c *gin.Context) {
+	id, ok := productID(c)
+	if !ok {
+		return
+	}
+	if err := h.services.WMS.DeleteWarehouse(c.Request.Context(), id, c.GetString("username")); err != nil {
+		h.wmsError(c, err)
+		return
+	}
+	ReturnResultResponse(c, 200, gin.H{"deleted": id})
 }

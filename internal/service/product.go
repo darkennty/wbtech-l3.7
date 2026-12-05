@@ -23,15 +23,102 @@ func attr(key, label, kind string, required bool, options ...string) model.Attri
 }
 func ProductCategories() []model.Category {
 	return []model.Category{
-		{ID: "clothing", Name: "Одежда", Attributes: []model.Attribute{attr("size", "Размер", "text", true), attr("color", "Цвет", "text", true), attr("material", "Состав материала", "text", true), attr("gender", "Для кого", "select", false, "Женщины", "Мужчины", "Унисекс", "Дети"), attr("season", "Сезон", "select", false, "Всесезонный", "Лето", "Зима", "Демисезон"), attr("care", "Рекомендации по уходу", "text", false)}},
-		{ID: "shoes", Name: "Обувь", Attributes: []model.Attribute{attr("size", "Размер (EU)", "number", true), attr("color", "Цвет", "text", true), attr("material", "Материал верха", "text", true), attr("sole", "Материал подошвы", "text", false), attr("insole_mm", "Длина стельки, мм", "number", false)}},
-		{ID: "chemicals", Name: "Бытовая химия", Attributes: []model.Attribute{attr("purpose", "Назначение", "text", true), attr("volume", "Объём, мл", "number", true), attr("hazard_class", "Класс опасности по маркировке", "text", false), attr("form", "Форма выпуска", "select", false, "Жидкость", "Гель", "Порошок", "Таблетки", "Аэрозоль"), attr("ingredients", "Состав", "text", false)}},
-		{ID: "food", Name: "Продукты питания", Attributes: []model.Attribute{attr("ingredients", "Состав", "text", true), attr("weight", "Масса нетто, г", "number", true), attr("allergens", "Аллергены", "text", false), attr("energy", "Энергетическая ценность, ккал/100 г", "number", false), attr("storage", "Условия хранения после вскрытия", "text", false), attr("shelf_life", "Срок годности по маркировке", "text", false)}},
-		{ID: "electronics", Name: "Электроника", Attributes: []model.Attribute{attr("model", "Модель", "text", true), attr("brand", "Бренд на маркировке", "text", false), attr("power", "Мощность, Вт", "number", false), attr("voltage", "Напряжение, В", "number", false), attr("warranty", "Гарантия, месяцев", "number", false), attr("contents", "Комплектация", "text", false)}},
-		{ID: "furniture", Name: "Мебель", Attributes: []model.Attribute{attr("material", "Материал", "text", true), attr("color", "Цвет", "text", true), attr("max_load", "Допустимая нагрузка, кг", "number", false), attr("assembly", "Сборка", "select", false, "В сборе", "Требуется сборка")}},
-		{ID: "cosmetics", Name: "Косметика", Attributes: []model.Attribute{attr("purpose", "Назначение", "text", true), attr("volume", "Объём, мл", "number", true), attr("ingredients", "Состав", "text", false), attr("skin_type", "Тип кожи", "text", false)}},
-		{ID: "other", Name: "Прочие товары", Attributes: []model.Attribute{attr("material", "Материал", "text", false), attr("color", "Цвет", "text", false), attr("purpose", "Назначение", "text", false)}},
+		{ID: "clothing", Name: "Одежда", Attributes: []model.Attribute{
+			attr("size", "Размер", "text", true),
+			attr("color", "Цвет", "text", true),
+			attr("material", "Состав материала", "text", true),
+			attr("gender", "Для кого", "select", false, "Женщины", "Мужчины", "Унисекс", "Дети"),
+			attr("season", "Сезон", "select", false, "Всесезонный", "Лето", "Зима", "Демисезон"),
+			attr("care", "Рекомендации по уходу", "text", false),
+			attr("fit", "Посадка / силуэт", "text", false),
+			attr("contents", "Комплектность", "text", false),
+		}},
+		{ID: "shoes", Name: "Обувь", Attributes: []model.Attribute{
+			attr("size", "Размер и размерная система (например, 38 EU)", "text", true),
+			attr("color", "Цвет", "text", true),
+			attr("material", "Материал верха", "text", true),
+			attr("lining", "Материал подкладки", "text", false),
+			attr("sole", "Материал подошвы", "text", false),
+			numericAttr("insole_mm", "Длина стельки, мм", 0.001, 0.001),
+			attr("season", "Сезон", "select", false, "Всесезонный", "Лето", "Зима", "Демисезон"),
+			attr("fastening", "Тип застёжки", "text", false),
+		}},
+		{ID: "chemicals", Name: "Бытовая химия", Attributes: []model.Attribute{
+			attr("purpose", "Назначение", "text", true),
+			attr("form", "Форма выпуска", "select", false, "Жидкость", "Гель", "Порошок", "Таблетки", "Аэрозоль", "Капсулы", "Гранулы", "Паста", "Блок", "Салфетки", "Другое"),
+			numericAttr("volume", "Объём содержимого, мл", 0.001, 0.001),
+			numericAttr("weight", "Масса содержимого, г", 0.001, 0.001),
+			numericAttr("count", "Количество таблеток / капсул / штук в упаковке", 1, 1),
+			attr("dosage", "Дозировка / расход на применение", "text", false),
+			attr("compatibility", "Совместимость / поверхности", "text", false),
+			attr("hazard_class", "Класс опасности по маркировке", "text", false),
+			attr("ingredients", "Состав", "text", false),
+			attr("precautions", "Меры предосторожности по маркировке", "text", false),
+		}},
+		{ID: "food", Name: "Продукты питания", Attributes: []model.Attribute{
+			attr("ingredients", "Состав по маркировке", "text", false),
+			numericAttr("weight", "Масса содержимого, г", 0.001, 0.001),
+			numericAttr("volume", "Объём содержимого, мл", 0.001, 0.001),
+			numericAttr("count", "Количество порций / штук в упаковке", 1, 1),
+			attr("allergens", "Аллергены по маркировке", "text", false),
+			numericAttr("energy", "Энергетическая ценность, ккал/100 г или 100 мл", 0, 0.001),
+			numericAttr("protein", "Белки, г/100 г или 100 мл", 0, 0.001),
+			numericAttr("fat", "Жиры, г/100 г или 100 мл", 0, 0.001),
+			numericAttr("carbohydrates", "Углеводы, г/100 г или 100 мл", 0, 0.001),
+			attr("storage", "Хранение после вскрытия", "text", false),
+			attr("shelf_life", "Срок годности по маркировке", "text", false),
+		}},
+		{ID: "electronics", Name: "Электроника", Attributes: []model.Attribute{
+			attr("model", "Модель / совместимый тип устройства", "text", false),
+			attr("brand", "Бренд на маркировке (если отличается)", "text", false),
+			numericAttr("power", "Потребляемая мощность, Вт", 0.001, 0.001),
+			numericAttr("voltage", "Напряжение питания, В", 0.001, 0.001),
+			attr("supply", "Источник питания", "text", false),
+			attr("interfaces", "Разъёмы / интерфейсы", "text", false),
+			attr("compatibility", "Совместимость", "text", false),
+			attr("battery", "Тип и ёмкость аккумулятора", "text", false),
+			numericAttr("warranty", "Гарантия, месяцев", 0, 1),
+			attr("contents", "Комплектация", "text", false),
+		}},
+		{ID: "furniture", Name: "Мебель", Attributes: []model.Attribute{
+			attr("material", "Материал", "text", true),
+			attr("color", "Цвет", "text", true),
+			numericAttr("max_load", "Допустимая нагрузка, кг", 0.001, 0.001),
+			attr("assembly", "Сборка", "select", false, "В сборе", "Требуется сборка"),
+			numericAttr("parts_count", "Количество грузовых мест", 1, 1),
+			attr("contents", "Комплектность / состав грузовых мест", "text", false),
+			attr("mounting", "Тип установки / крепления", "text", false),
+			attr("upholstery", "Материал обивки", "text", false),
+		}},
+		{ID: "cosmetics", Name: "Косметика", Attributes: []model.Attribute{
+			attr("purpose", "Назначение", "text", true),
+			attr("form", "Форма выпуска", "select", false, "Жидкость", "Гель", "Крем", "Порошок", "Спрей", "Стик", "Мыло", "Маска", "Салфетки", "Другое"),
+			numericAttr("volume", "Объём содержимого, мл", 0.001, 0.001),
+			numericAttr("weight", "Масса содержимого, г", 0.001, 0.001),
+			numericAttr("count", "Количество штук в упаковке", 1, 1),
+			attr("ingredients", "Состав INCI / по маркировке", "text", false),
+			attr("skin_type", "Тип кожи / волос", "text", false),
+			attr("shade", "Оттенок / тон", "text", false),
+			numericAttr("after_opening", "Срок использования после вскрытия, месяцев", 0, 1),
+			attr("precautions", "Меры предосторожности", "text", false),
+		}},
+		{ID: "other", Name: "Прочие товары", Attributes: []model.Attribute{
+			attr("purpose", "Назначение / тип товара", "text", false),
+			attr("material", "Материал", "text", false),
+			attr("color", "Цвет", "text", false),
+			attr("model", "Модель", "text", false),
+			numericAttr("count", "Количество штук в упаковке", 1, 1),
+			attr("contents", "Комплектность", "text", false),
+			attr("compatibility", "Совместимость", "text", false),
+		}},
 	}
+}
+
+func numericAttr(key, label string, min, step float64) model.Attribute {
+	a := attr(key, label, "number", false)
+	a.Min = min
+	a.Step = step
+	return a
 }
 
 var barcodePattern = regexp.MustCompile(`^[0-9]{8,14}$`)
@@ -78,6 +165,9 @@ func validateProduct(i *model.Item) error {
 		f["quantity"] = "Количество должно быть целым неотрицательным числом."
 	}
 	d := &i.Details
+	if d.SellerID < 0 {
+		f["seller_id"] = "Выберите продавца из списка."
+	}
 	d.Brand = strings.TrimSpace(d.Brand)
 	d.Manufacturer = strings.TrimSpace(d.Manufacturer)
 	d.Country = strings.TrimSpace(d.Country)
@@ -154,15 +244,19 @@ func validateProduct(i *model.Item) error {
 		for _, a := range category.Attributes {
 			allowed[a.Key] = true
 			v := strings.TrimSpace(i.Characteristics[a.Key])
-			i.Characteristics[a.Key] = v
+			if v == "" {
+				delete(i.Characteristics, a.Key)
+			} else {
+				i.Characteristics[a.Key] = v
+			}
 			k := "attr_" + a.Key
 			if utf8.RuneCountInString(v) > 1000 {
 				f[k] = "Не более 1000 символов."
 			}
 			if v != "" && a.Type == "number" {
 				n, e := strconv.ParseFloat(v, 64)
-				if e != nil || math.IsNaN(n) || math.IsInf(n, 0) || n < 0 || n > 100000000 {
-					f[k] = "Введите число от 0 до 100 000 000."
+				if e != nil || math.IsNaN(n) || math.IsInf(n, 0) || n < a.Min || n > 100000000 || (a.Step == 1 && math.Trunc(n) != n) {
+					f[k] = "Укажите допустимое число в единицах поля; количество и месяцы — целые числа."
 				}
 			}
 			if v != "" && a.Type == "select" && !slices.Contains(a.Options, v) {

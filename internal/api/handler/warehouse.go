@@ -17,7 +17,10 @@ func (h *Handler) handleProductCategories(c *gin.Context) {
 }
 func (h *Handler) productError(c *gin.Context, e error) {
 	var validation *service.ValidationError
+	var wmsValidation *repository.WMSError
 	switch {
+	case errors.As(e, &wmsValidation):
+		c.AbortWithStatusJSON(wmsValidation.Status, gin.H{"error": wmsValidation.Message, "fields": wmsValidation.Fields})
 	case errors.As(e, &validation):
 		c.AbortWithStatusJSON(422, gin.H{"error": validation.Error(), "fields": validation.Fields})
 	case errors.Is(e, sql.ErrNoRows):

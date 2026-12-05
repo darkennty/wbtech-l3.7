@@ -3,6 +3,7 @@ package model
 import "time"
 
 type Facility struct {
+	City    string `json:"city"`
 	ID      int    `json:"id"`
 	Code    string `json:"code"`
 	Name    string `json:"name"`
@@ -54,6 +55,8 @@ type WMSStructure struct {
 	Cells      []Cell     `json:"cells"`
 }
 type Stock struct {
+	OwnerID        int            `json:"owner_id"`
+	Owner          string         `json:"owner"`
 	ID             int            `json:"id"`
 	ItemID         int            `json:"item_id"`
 	SKU            string         `json:"sku"`
@@ -79,9 +82,10 @@ type Stock struct {
 	Version        int            `json:"version"`
 }
 type StockFilter struct {
-	Query, Condition                         string
-	WarehouseID, CellID, ItemID, Page, Limit int
-	AvailableOnly                            bool
+	OwnerID                                           int
+	Query, Condition                                  string
+	WarehouseID, CellID, ItemID, StockID, Page, Limit int
+	AvailableOnly                                     bool
 }
 type StockList struct {
 	Stock []Stock `json:"stock"`
@@ -112,6 +116,7 @@ type WMSLine struct {
 	ToCell           string `json:"to_cell"`
 }
 type WMSDocument struct {
+	OwnerID          int        `json:"owner_id"`
 	AssignedTo       string     `json:"assigned_to"`
 	SourceDocumentID int        `json:"source_document_id"`
 	ID               int        `json:"id"`
@@ -151,8 +156,9 @@ type WMSAction struct {
 	Receipts   []ReceiptLine `json:"receipts"`
 }
 type DocumentFilter struct {
-	Query, Kind, Status      string
-	WarehouseID, Page, Limit int
+	Query, Kind, Status, AssignedTo string
+	TasksOnly                       bool
+	WarehouseID, Page, Limit        int
 }
 type DocumentList struct {
 	Documents []WMSDocument `json:"documents"`

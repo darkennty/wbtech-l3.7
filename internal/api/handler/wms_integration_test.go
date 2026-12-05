@@ -109,10 +109,12 @@ func TestWMSIntegration(t *testing.T) {
 		decode(request("POST", "/wms/configuration/"+kind, v, 200), &out)
 		return out.ID
 	}
-	whA := config("warehouses", model.Facility{Code: "A", Name: "Склад А", Active: true})
-	whB := config("warehouses", model.Facility{Code: "B", Name: "Склад Б", Active: true})
+	whA := config("warehouses", model.Facility{Code: "A", Name: "Склад А", City: "Москва", Active: true})
+	whB := config("warehouses", model.Facility{Code: "B", Name: "Склад Б", City: "Казань", Active: true})
 	supplier := config("partners", model.Partner{Facility: model.Facility{Code: "SUP", Name: "Поставщик", Active: true}, Kind: "supplier"})
-	pvz := config("partners", model.Partner{Facility: model.Facility{Code: "PVZ", Name: "Пункт выдачи", Active: true}, Kind: "pickup"})
+	seller := config("partners", model.Partner{Facility: model.Facility{Code: "SELL", Name: "Продавец", Active: true}, Kind: "seller"})
+	pvz := config("partners", model.Partner{Facility: model.Facility{Code: "PVZ", Name: "Пункт выдачи", City: "Москва", Active: true}, Kind: "pickup"})
+	pvzB := config("partners", model.Partner{Facility: model.Facility{Code: "PVZ-B", Name: "Казанский ПВЗ", City: "Казань", Active: true}, Kind: "pickup"})
 	zone := func(wh int, code, purpose, climate string) int {
 		return config("zones", model.Zone{WarehouseID: wh, Code: code, Name: code + " зона", Purpose: purpose, Climate: climate, Categories: []string{}, Active: true})
 	}
@@ -148,6 +150,61 @@ func TestWMSIntegration(t *testing.T) {
 		decode(request("GET", fmt.Sprintf("/items/%d", created.ID), nil, 200), &out)
 		return out.Item
 	}
+	t.Run("unchanged card does not generate audit", func(t *testing.T) {
+		item := newProduct("Без изменений", false, 0)
+		// A legacy row has no seller key and may contain empty optional attributes.
+		if _, err := scoped.Exec(`UPDATE items SET details=details-'seller_id',characteristics='{"material":""}'::jsonb WHERE id=$1`, item.ID); err != nil {
+			t.Fatal(err)
+		}
+		var out struct {
+			Item model.Item `json:"item"`
+		}
+		decode(request("GET", fmt.Sprintf("/items/%d", item.ID), nil, 200), &out)
+		item = out.Item
+		var before int
+		scoped.QueryRow(`SELECT count(*) FROM inventory_log WHERE item_id=$1`, item.ID).Scan(&before)
+		request("PUT", fmt.Sprintf("/items/%d", item.ID), item, 200)
+		decode(request("GET", fmt.Sprintf("/items/%d", item.ID), nil, 200), &out)
+		var after int
+		scoped.QueryRow(`SELECT count(*) FROM inventory_log WHERE item_id=$1`, item.ID).Scan(&after)
+		if after != before || out.Item.Version != item.Version || !out.Item.UpdatedAt.Equal(item.UpdatedAt) {
+			t.Fatal("unchanged save changed audit or metadata")
+		}
+		item.Name += " обновлено"
+		request("PUT", fmt.Sprintf("/items/%d", item.ID), item, 200)
+		scoped.QueryRow(`SELECT count(*) FROM inventory_log WHERE item_id=$1`, item.ID).Scan(&after)
+		if after != before+1 {
+			t.Fatal("real change not recorded exactly once")
+		}
+	})
+
+	t.Run("seller in product card", func(t *testing.T) {
+		var lookup struct {
+			Sellers []model.Partner `json:"sellers"`
+		}
+		decode(request("GET", "/wms/sellers?q=SELL", nil, 200), &lookup)
+		if len(lookup.Sellers) != 1 || lookup.Sellers[0].ID != seller {
+			t.Fatal("seller code search failed")
+		}
+		decode(request("GET", "/wms/sellers?q=nonexistent-xyz", nil, 200), &lookup)
+		if len(lookup.Sellers) != 0 {
+			t.Fatal("unknown seller returned")
+		}
+
+		item := newProduct("Карточка с продавцом", false, 0)
+		item.Details.SellerID = seller
+		request("PUT", fmt.Sprintf("/items/%d", item.ID), item, 200)
+		var out struct {
+			Item model.Item `json:"item"`
+		}
+		decode(request("GET", fmt.Sprintf("/items/%d", item.ID), nil, 200), &out)
+		if out.Item.Details.SellerID != seller {
+			t.Fatal("seller not saved in card")
+		}
+		out.Item.Details.SellerID = supplier
+		request("PUT", fmt.Sprintf("/items/%d", item.ID), out.Item, 422)
+	})
+
 	product := newProduct("Коробка", false, 0)
 	product.Quantity = 1
 	request("POST", "/items", product, 422)
@@ -194,7 +251,7 @@ func TestWMSIntegration(t *testing.T) {
 		return out.Item.Quantity
 	}
 	incoming := func(item, quantity, cell int) model.WMSDocument {
-		return createDoc(model.WMSDocument{Kind: "receipt", ToWarehouseID: whA, PartnerID: supplier, Lines: []model.WMSLine{{ItemID: item, Quantity: quantity, ToCellID: cell, Condition: "good", LotNumber: "LOT-A"}}})
+		return createDoc(model.WMSDocument{Kind: "receipt", OwnerID: seller, ToWarehouseID: whA, PartnerID: supplier, Lines: []model.WMSLine{{ItemID: item, Quantity: quantity, ToCellID: cell, Condition: "good", LotNumber: "LOT-A"}}})
 	}
 	cancelledDraft := incoming(product.ID, 1, receiving)
 	cancelledDraft = act(cancelledDraft, "cancel", model.WMSAction{}, 200)
@@ -213,12 +270,48 @@ func TestWMSIntegration(t *testing.T) {
 	}
 	request("POST", fmt.Sprintf("/wms/documents/%d/post", receipt.ID), model.WMSAction{Version: 1, RequestKey: "different-stale-key"}, 409)
 	rs := stock(receiving, product.ID, "good")
+	t.Run("pickup city boundaries", func(t *testing.T) {
+		request("POST", "/wms/documents", model.WMSDocument{Kind: "shipment", FromWarehouseID: whA, PartnerID: pvzB, Lines: []model.WMSLine{{StockID: rs.ID, Quantity: 1}}}, 422)
+		doc := createDoc(model.WMSDocument{Kind: "shipment", FromWarehouseID: whA, PartnerID: pvz, Lines: []model.WMSLine{{StockID: rs.ID, Quantity: 1}}})
+		if _, err := scoped.Exec(`UPDATE wms_partners SET city='Казань' WHERE id=$1`, pvz); err != nil {
+			t.Fatal(err)
+		}
+		act(doc, "reserve", model.WMSAction{}, 422)
+		if stock(receiving, product.ID, "good").Reserved != 0 {
+			t.Fatal("invalid city reserved stock")
+		}
+		if _, err := scoped.Exec(`UPDATE wms_partners SET city='Москва' WHERE id=$1`, pvz); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("draft stock bounds and exact stock lookup", func(t *testing.T) {
+		for _, qty := range []int{-1, 0, 21, 1000001} {
+			request("POST", "/wms/documents", model.WMSDocument{Kind: "move", FromWarehouseID: whA, Lines: []model.WMSLine{{StockID: rs.ID, Quantity: qty, ToCellID: storage}}}, 422)
+		}
+		request("POST", "/wms/documents", model.WMSDocument{Kind: "move", FromWarehouseID: whA, Lines: []model.WMSLine{{StockID: rs.ID, Quantity: 11, ToCellID: storage}, {StockID: rs.ID, Quantity: 10, ToCellID: storage}}}, 422)
+		request("POST", "/wms/documents", model.WMSDocument{Kind: "move", FromWarehouseID: whA, Lines: []model.WMSLine{{StockID: rs.ID, Quantity: 1, ToCellID: receiving}}}, 422)
+		request("POST", "/wms/documents", model.WMSDocument{Kind: "move", FromWarehouseID: whA, Lines: []model.WMSLine{{ItemID: product.ID + 1000, StockID: rs.ID, Quantity: 1, ToCellID: storage}}}, 422)
+		var found model.StockList
+		decode(request("GET", fmt.Sprintf("/wms/stock?stock_id=%d", rs.ID), nil, 200), &found)
+		if found.Total != 1 || len(found.Stock) != 1 || found.Stock[0].ID != rs.ID {
+			t.Fatal("exact stock filter ignored")
+		}
+		decode(request("GET", "/wms/stock?stock_id=2147483647", nil, 200), &found)
+		if found.Total != 0 {
+			t.Fatal("missing stock returned unrelated positions")
+		}
+		if stock(receiving, product.ID, "good").Quantity != 20 {
+			t.Fatal("invalid draft changed stock")
+		}
+	})
 	shipment := createDoc(model.WMSDocument{Kind: "shipment", FromWarehouseID: whA, PartnerID: pvz, Lines: []model.WMSLine{{StockID: rs.ID, Quantity: 12}}})
+	competing := createDoc(model.WMSDocument{Kind: "shipment", FromWarehouseID: whA, PartnerID: pvz, Lines: []model.WMSLine{{StockID: rs.ID, Quantity: 10}}})
 	shipment = act(shipment, "reserve", model.WMSAction{}, 200)
 	if stock(receiving, product.ID, "good").Available != 8 {
 		t.Fatal("reservation missing")
 	}
-	competing := createDoc(model.WMSDocument{Kind: "shipment", FromWarehouseID: whA, PartnerID: pvz, Lines: []model.WMSLine{{StockID: rs.ID, Quantity: 10}}})
+	request("POST", "/wms/documents", model.WMSDocument{Kind: "move", FromWarehouseID: whA, Lines: []model.WMSLine{{StockID: rs.ID, Quantity: 9, ToCellID: storage}}}, 422)
 	act(competing, "reserve", model.WMSAction{}, 422)
 	blocked := cellModel(receiveZone, "R-01", 100)
 	blocked.Blocked = true
@@ -270,15 +363,20 @@ func TestWMSIntegration(t *testing.T) {
 		t.Fatal("external shipment did not leave stock")
 	}
 	ret := createDoc(model.WMSDocument{Kind: "return", ToWarehouseID: whA, PartnerID: pvz, SourceDocumentID: shipment.ID, Reason: "Возврат покупателя", Lines: []model.WMSLine{{SourceLineID: shipment.Lines[0].ID, ItemID: product.ID, Quantity: 3, ToCellID: quarantine, Condition: "quarantine"}}})
+	staleReturn := ret
+	staleReturn.ID = 0
+	staleReturn.Lines = append([]model.WMSLine(nil), ret.Lines...)
+	staleReturn.Lines[0].Quantity = 2
+	staleReturn = createDoc(staleReturn)
 	ret = act(ret, "post", model.WMSAction{}, 200)
+	act(staleReturn, "post", model.WMSAction{}, 422)
 	if total(product.ID) != 18 || stock(quarantine, product.ID, "quarantine").Quantity != 3 {
 		t.Fatal("return missing")
 	}
 	overReturn := ret
 	overReturn.ID = 0
 	overReturn.Lines[0].Quantity = 2
-	overReturn = createDoc(overReturn)
-	act(overReturn, "post", model.WMSAction{}, 422)
+	request("POST", "/wms/documents", overReturn, 422)
 	qs := stock(quarantine, product.ID, "quarantine")
 	badShip := createDoc(model.WMSDocument{Kind: "shipment", FromWarehouseID: whA, PartnerID: pvz, Lines: []model.WMSLine{{StockID: qs.ID, Quantity: 1}}})
 	act(badShip, "reserve", model.WMSAction{}, 422)
@@ -318,7 +416,7 @@ func TestWMSIntegration(t *testing.T) {
 	request("PUT", fmt.Sprintf("/items/%d", product.ID), current.Item, 409)
 	// Serial uniqueness holds while another unit is in internal transit.
 	serialProduct := newProduct("Серийный прибор", true, 0)
-	serialReceipt := createDoc(model.WMSDocument{Kind: "receipt", ToWarehouseID: whA, PartnerID: supplier, Lines: []model.WMSLine{{ItemID: serialProduct.ID, Quantity: 1, ToCellID: receiving, Condition: "good", Serial: "SERIAL-1"}}})
+	serialReceipt := createDoc(model.WMSDocument{Kind: "receipt", OwnerID: seller, ToWarehouseID: whA, PartnerID: supplier, Lines: []model.WMSLine{{ItemID: serialProduct.ID, Quantity: 1, ToCellID: receiving, Condition: "good", Serial: "SERIAL-1"}}})
 	act(serialReceipt, "post", model.WMSAction{}, 200)
 	serialStock := stock(receiving, serialProduct.ID, "good")
 	serialTransfer := createDoc(model.WMSDocument{Kind: "transfer", FromWarehouseID: whA, ToWarehouseID: whB, Lines: []model.WMSLine{{StockID: serialStock.ID, Quantity: 1}}})
@@ -335,7 +433,7 @@ func TestWMSIntegration(t *testing.T) {
 	}
 	// Two competing reservations for one serial unit: exactly one can succeed.
 	bs := stock(dest, serialProduct.ID, "good")
-	first := createDoc(model.WMSDocument{Kind: "shipment", FromWarehouseID: whB, PartnerID: pvz, Lines: []model.WMSLine{{StockID: bs.ID, Quantity: 1}}})
+	first := createDoc(model.WMSDocument{Kind: "shipment", FromWarehouseID: whB, PartnerID: pvzB, Lines: []model.WMSLine{{StockID: bs.ID, Quantity: 1}}})
 	second := first
 	second.ID = 0
 	second = createDoc(second)
@@ -369,7 +467,7 @@ func TestWMSIntegration(t *testing.T) {
 	today := time.Now().UTC()
 	past := today.AddDate(0, 0, -3).Format("2006-01-02")
 	expiry := today.AddDate(0, 0, -1).Format("2006-01-02")
-	expiredDoc := createDoc(model.WMSDocument{Kind: "receipt", ToWarehouseID: whA, PartnerID: supplier, Lines: []model.WMSLine{{ItemID: perishable.ID, Quantity: 2, ToCellID: receiving, Condition: "good", LotNumber: "EXPIRED", ManufacturedOn: past, ExpiresOn: expiry}}})
+	expiredDoc := createDoc(model.WMSDocument{Kind: "receipt", OwnerID: seller, ToWarehouseID: whA, PartnerID: supplier, Lines: []model.WMSLine{{ItemID: perishable.ID, Quantity: 2, ToCellID: receiving, Condition: "good", LotNumber: "EXPIRED", ManufacturedOn: past, ExpiresOn: expiry}}})
 	act(expiredDoc, "post", model.WMSAction{}, 409)
 	expiredDoc.Lines[0].Condition = "quarantine"
 	expiredDoc.Lines[0].ToCellID = quarantine
@@ -524,6 +622,15 @@ func TestWMSIntegration(t *testing.T) {
 		if task.Status != "assigned" || task.AssignedTo != "runner" || stock(receiving, item.ID, "good").Reserved != 3 || stock(receiving, item.ID, "good").Quantity != 6 {
 			t.Fatal("assignment must only reserve")
 		}
+		var taskList model.DocumentList
+		decode(request("GET", "/wms/documents?tasks=true&assigned_to=runner&status=assigned", nil, 200), &taskList)
+		if taskList.Total != 1 || taskList.Documents[0].ID != task.ID {
+			t.Fatal("assigned task filter failed")
+		}
+		decode(request("GET", "/wms/documents?tasks=true&assigned_to=stranger", nil, 200), &taskList)
+		if taskList.Total != 0 {
+			t.Fatal("task filter leaked unrelated tasks")
+		}
 		_, err := svc.WMS.Act(context.Background(), task.ID, "assign", model.WMSAction{Version: version, AssignedTo: "runner", RequestKey: "task-assignment-retry"}, "admin", "admin")
 		if err != nil {
 			t.Fatal(err)
@@ -573,11 +680,48 @@ func TestWMSIntegration(t *testing.T) {
 		}
 		act(done, "complete", model.WMSAction{}, 409)
 	})
+	t.Run("independent seller stock", func(t *testing.T) {
+		second := config("partners", model.Partner{Facility: model.Facility{Code: "SELL2", Name: "Другой продавец", Active: true}, Kind: "seller"})
+		item := newProduct("Товар двух владельцев", false, 0)
+		for _, owner := range []int{seller, second} {
+			doc := createDoc(model.WMSDocument{Kind: "receipt", OwnerID: owner, ToWarehouseID: whA, PartnerID: supplier, Lines: []model.WMSLine{{ItemID: item.ID, Quantity: 1, ToCellID: receiving, Condition: "good", LotNumber: "SAME-BATCH"}}})
+			act(doc, "post", model.WMSAction{}, 200)
+		}
+		var all model.StockList
+		decode(request("GET", fmt.Sprintf("/wms/stock?item_id=%d", item.ID), nil, 200), &all)
+		if len(all.Stock) != 2 || all.Stock[0].LotID == all.Stock[1].LotID || all.Stock[0].OwnerID == all.Stock[1].OwnerID {
+			t.Fatalf("owners merged: %+v", all.Stock)
+		}
+		var one model.StockList
+		decode(request("GET", fmt.Sprintf("/wms/stock?item_id=%d&owner_id=%d", item.ID, second), nil, 200), &one)
+		if len(one.Stock) != 1 || one.Stock[0].OwnerID != second {
+			t.Fatal("owner filter failed")
+		}
+		request("POST", "/wms/documents", model.WMSDocument{Kind: "receipt", ToWarehouseID: whA, PartnerID: supplier, Lines: []model.WMSLine{{ItemID: item.ID, Quantity: 1, ToCellID: receiving, Condition: "good"}}}, 422)
+	})
+
+	t.Run("delete unused warehouse only", func(t *testing.T) {
+		empty := config("warehouses", model.Facility{Code: "DELETE", Name: "Пустой склад", City: "Москва", Active: true})
+		z := zone(empty, "DELETE", "storage", "dry")
+		config("cells", model.Cell{ZoneID: z, Code: "DELETE-CELL", Rack: 1, Tier: 1, Position: 1, LengthMM: 1000, WidthMM: 1000, HeightMM: 1000, MaxWeightG: 30000, MaxUnits: 20})
+		request("DELETE", fmt.Sprintf("/wms/warehouses/%d", empty), nil, 200)
+		var count int
+		if err := scoped.QueryRow(`SELECT count(*) FROM wms_zones WHERE warehouse_id=$1`, empty).Scan(&count); err != nil || count != 0 {
+			t.Fatal("warehouse structure remains", err)
+		}
+		request("DELETE", fmt.Sprintf("/wms/warehouses/%d", empty), nil, 404)
+		request("DELETE", fmt.Sprintf("/wms/warehouses/%d", whA), nil, 409)
+		if err := scoped.QueryRow(`SELECT count(*) FROM wms_warehouses WHERE id=$1`, whA).Scan(&count); err != nil || count != 1 {
+			t.Fatal("used warehouse removed", err)
+		}
+	})
+
 	if _, e = scoped.Exec(`UPDATE users SET role='viewer' WHERE username='admin'`); e != nil {
 		t.Fatal(e)
 	}
 	request("GET", "/wms/stock", nil, 200)
 	request("GET", "/wms/documents", nil, 200)
 	request("POST", "/wms/documents", model.WMSDocument{}, 403)
+	request("DELETE", fmt.Sprintf("/wms/warehouses/%d", whA), nil, 403)
 	act(first, "reserve", model.WMSAction{}, 403)
 }

@@ -81,3 +81,53 @@ func TestBarcodeChecksum(t *testing.T) {
 		}
 	}
 }
+
+func TestCategorySpecificFields(t *testing.T) {
+	for _, tc := range []struct {
+		name, category string
+		attrs          map[string]string
+		field          string
+	}{
+		{"dishwasher tablets without volume", "chemicals", map[string]string{"purpose": "Для посудомоечных машин", "form": "Таблетки", "count": "60"}, ""},
+		{"solid soap without volume", "cosmetics", map[string]string{"purpose": "Очищение", "form": "Мыло", "weight": "100"}, ""},
+		{"shoe size system", "shoes", map[string]string{"size": "7.5 UK", "color": "Чёрный", "material": "Кожа"}, ""},
+		{"electronic accessory without model", "electronics", map[string]string{"contents": "Кабель USB-C"}, ""},
+		{"water without ingredient list or mass", "food", map[string]string{"volume": "500"}, ""},
+		{"fractional tablets", "chemicals", map[string]string{"purpose": "Мытьё", "count": "2.5"}, "attr_count"},
+		{"negative volume", "cosmetics", map[string]string{"purpose": "Уход", "volume": "-1"}, "attr_volume"},
+		{"zero quantity", "other", map[string]string{"count": "0"}, "attr_count"},
+		{"zero nutritional energy", "food", map[string]string{"energy": "0"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			i := productFixture()
+			i.Category, i.Characteristics = tc.category, tc.attrs
+			if i.Category == "chemicals" {
+				i.Details.StorageZone = "chemicals"
+			}
+			if i.Category == "food" {
+				i.Details.BatchTracking = true
+				i.Details.ShelfLifeDays = 365
+			}
+			err := validateProduct(&i)
+			if tc.field == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			var v *ValidationError
+			if !errors.As(err, &v) || v.Fields[tc.field] == "" {
+				t.Fatalf("expected %s, got %v", tc.field, err)
+			}
+		})
+	}
+	for _, c := range ProductCategories() {
+		seen := map[string]bool{}
+		for _, a := range c.Attributes {
+			if seen[a.Key] {
+				t.Fatalf("duplicate %s/%s", c.ID, a.Key)
+			}
+			seen[a.Key] = true
+		}
+	}
+}
